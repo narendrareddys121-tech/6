@@ -4,7 +4,7 @@ import {
   EmbeddedDeliveryExample,
   ReferencedDeliveryExample,
   RelationshipCustomerExample
-} from "../models/relationshipExamples.js";
+} from "../models/mongo.js";
 
 describe("MongoDB relationship examples", () => {
   it("validates an embedded customer snapshot and parcel subdocument", () => {
@@ -30,5 +30,10 @@ describe("MongoDB relationship examples", () => {
     expect(ReferencedDeliveryExample.schema.path("customerId")?.options.ref)
       .toBe(RelationshipCustomerExample.modelName);
     expect(ReferencedDeliveryExample.schema.path("parcelIds")).toBeDefined();
+  });
+
+  it("uses a compound index for lookups by referenced customer and creation time", () => {
+    const indexFields = ReferencedDeliveryExample.schema.indexes().map(([fields]) => fields);
+    expect(indexFields).toContainEqual({ customerId: 1, createdAt: -1 });
   });
 });

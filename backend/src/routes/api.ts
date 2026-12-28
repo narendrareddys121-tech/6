@@ -19,7 +19,7 @@ import { fareQuoteCacheKey, redisConfiguration } from "../services/redisConfigur
 import { retrieveDeliveryGuidance } from "../services/rag.js";
 import { estimateDeliveryRoute } from "../services/maps.js";
 import { sanitizeTextInput, textInput } from "../utils/inputSanitization.js";
-import { EmbeddedDeliveryExample, ReferencedDeliveryExample } from "../models/relationshipExamples.js";
+import { EmbeddedDeliveryExample, ReferencedDeliveryExample } from "../models/mongo.js";
 
 const router = Router();
 const users = new Map<string, { id: string; name: string; email: string; passwordHash: string; role: "CUSTOMER" | "PARTNER" | "ADMIN" }>();

@@ -74,6 +74,10 @@ approve partner accounts through protected admin routes.
 - `Payment`, `Review`, `PartnerDocument`, `RefreshToken`, and `SupportTicket`.
 - `Address` is a standalone address model; current booking routes store address
   text directly rather than referencing `Address`.
+- MongoDB concept models include `EmbeddedDeliveryExample` (embedded customer
+  snapshot and parcel subdocuments) and `ReferencedDeliveryExample` (ObjectId
+  references to separately stored customer and parcel models). Unit tests
+  validate both document shapes without requiring a live MongoDB server.
 
 Indexes cover common user-role, customer-history, partner-status, open-booking,
 payment-state, and support-queue lookups. Booking creation, assignment/state
@@ -184,9 +188,10 @@ valid credentials.
 ## 11. Verification and known limits
 
 Automated tests cover booking validation/assignment conflicts, auth and API
-flows, rate limiting, route fallback, input normalization, local RAG, and
-frontend demonstrations for JavaScript, responsive layout, and server rendering.
-The suite currently contains 31 backend and 8 frontend tests.
+flows, rate limiting, route fallback, input normalization, MongoDB relationship
+schemas, local RAG, and frontend demonstrations for JavaScript, responsive
+layout, and server rendering. The suite currently contains 33 backend and 8
+frontend tests.
 
 The tests do not certify live Google, Razorpay, OAuth, Cloudinary, AI, Docker, or
 production database behavior. SQL/Mongo teaching routes and AI evaluation

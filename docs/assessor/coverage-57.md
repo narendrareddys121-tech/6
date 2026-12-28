@@ -51,7 +51,7 @@ not counted as a production implementation.
 |42|Loading/error UI|Implemented|Existing page states plus explicit sign-in, registration, and partner-application pending/error states|
 |43|Responsive layout|Implemented|Responsive navigation and CSS grid breakpoints (3/2/1 columns); Technical Lab demonstrates and reports current viewport behavior|
 |44|Mongo aggregation|Example only|/system/mongo-lab returns a sample pipeline; it does not run it|
-|45|Embedding vs referencing|Implemented as an executable example|Technical Lab fetches embedded and referenced document shapes from /technical-lab; /system/mongo-lab exposes the same comparison|
+|45|Embedding vs referencing|Implemented with Mongoose schemas and an executable example|EmbeddedDeliveryExample stores customer/parcel subdocuments; ReferencedDeliveryExample uses ObjectId refs; schema validation tests and Technical Lab evidence|
 |46|Mongo indexing|Partial|Mongoose indexes are declared; explain is an example, not measured output|
 |47|SQL filtering/grouping|Example only|/system/sql-lab returns query text; it does not execute it|
 |48|SQL indexing|Partial|Prisma indexes are declared; EXPLAIN is a sample string, not measured output|
@@ -93,4 +93,4 @@ so they cannot be mapped or claimed as implemented.
 |Input sanitization and injection awareness|Plain-text normalization and length checks; Prisma parameterization; React output encoding; tested demo|
 |Responsive layout and styling|Mobile navigation and 3/2/1-column layout breakpoints; viewport demo|
 |Server-side rendering|Dynamic `/status` server component, no-store fetches, request-time timestamp|
-|Embedding vs referencing|Executable JSON comparison and API response with modeled trade-offs|
+|Embedding vs referencing|Executable Mongoose embedded/reference schemas, validation tests, and API/Technical Lab examples|

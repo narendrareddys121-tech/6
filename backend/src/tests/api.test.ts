@@ -104,6 +104,8 @@ describe("PICKUP API", () => {
       "server-side-rendering",
       "git-workflow"
     ]));
+    expect(response.body.relationshipPatterns.models.embedded).toBe("EmbeddedDeliveryExample");
+    expect(response.body.relationshipPatterns.models.referenced).toBe("ReferencedDeliveryExample");
     expect(response.body.relationshipPatterns.embedded.customer.name).toBe("Asha");
     expect(response.body.relationshipPatterns.referenced.customerId).toBe("customer-7");
   });

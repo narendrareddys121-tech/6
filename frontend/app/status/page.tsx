@@ -1,5 +1,7 @@
 import React from "react";
 
+export const dynamic = "force-dynamic";
+
 type IntegrationStatuses = Record<string, string>;
 
 export default async function StatusPage() {

@@ -2,7 +2,7 @@
 
 ## Before the demonstration
 - [ ] Install the workspace dependencies and run `npx prisma generate`.
-- [ ] Run `npm run build` and `npm test`; current verified result is 31 backend tests and 8 frontend tests passing.
+- [ ] Run `npm run build` and `npm test`; current verified result is 33 backend tests and 8 frontend tests passing.
 - [ ] Start both services with `npm run dev`. The frontend runs at `http://localhost:3000`; the API health endpoint is `http://localhost:4000/api/v1/health`.
 - [ ] Check `/status` and explain which integrations are connected, unavailable, or in demo mode.
 - [ ] Do not present fallback data or unconfigured provider integrations as live production services.

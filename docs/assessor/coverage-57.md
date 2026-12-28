@@ -18,7 +18,7 @@ not counted as a production implementation.
 |9|Client-side routing|Implemented|Next.js App Router pages|
 |10|Closures|Implemented as an executable local demo|Technical Lab runs and displays a closure-backed counter|
 |11|Event loop|Implemented as an executable local demo|Technical Lab schedules and displays synchronous, promise-microtask, and timer output|
-|12|Hoisting|Implemented as an executable local demo|Technical Lab calls a function declaration from an earlier source position|
+|12|Hoisting|Implemented as an executable local demo|`frontend/app/technical-lab/page.tsx` calls a function declaration before its declaration; `frontend/tests/technical-lab.test.tsx` verifies the result|
 |13|Component composition|Implemented|shared page/card/button patterns|
 |14|useEffect|Implemented|technical lab, tracking, admin|
 |15|useState|Implemented|booking, assistant, tracking, partner|
@@ -88,9 +88,9 @@ so they cannot be mapped or claimed as implemented.
 | Concept | Evidence |
 |---|---|
 |JavaScript promises vs callbacks|Interactive comparison in the Technical Lab; frontend behavior test|
-|Git workflow|`.github/workflows/ci.yml` runs Prisma generation, build, and tests on push/PR; `docs/engineering/GIT-WORKFLOW.md` documents the branch/PR workflow|
-|Hoisting|Technical Lab calls a function declaration before its source position|
-|Input sanitization and injection awareness|Plain-text normalization and length checks; Prisma parameterization; React output encoding; tested demo|
-|Responsive layout and styling|Mobile navigation and 3/2/1-column layout breakpoints; viewport demo|
-|Server-side rendering|Dynamic `/status` server component, no-store fetches, request-time timestamp|
+|Git workflow|`.github/workflows/ci.yml` runs Prisma generation, build, and tests on push/PR; `docs/engineering/GIT-WORKFLOW.md` documents branching, review, and merge|
+|Hoisting|`frontend/app/technical-lab/page.tsx` calls a function declaration before its source position; verified in `frontend/tests/technical-lab.test.tsx`|
+|Input sanitization and injection awareness|`backend/src/utils/inputSanitization.ts` normalizes plain text; Zod schemas apply it to API inputs; Prisma parameterizes database values; React escapes rendered text; normalization/injection boundaries are tested in `backend/src/tests/inputSanitization.test.ts`|
+|Responsive layout and styling|`frontend/app/globals.css` changes grid columns at 980px and 720px; the viewport demo and `frontend/tests/technical-lab.test.tsx` verify adaptive layout behavior|
+|Server-side rendering|`frontend/app/status/page.tsx` is a forced-dynamic server component with no-store API fetches and a request-time timestamp; production build lists `/status` as dynamic|
 |Embedding vs referencing|`backend/src/models/mongo.ts` Mongoose embedded/reference schemas, validation/index tests, and API/Technical Lab examples|

@@ -18,6 +18,7 @@ import { redisClient } from "../services/redis.js";
 import { fareQuoteCacheKey, redisConfiguration } from "../services/redisConfiguration.js";
 import { retrieveDeliveryGuidance } from "../services/rag.js";
 import { estimateDeliveryRoute } from "../services/maps.js";
+import { sanitizeTextInput, textInput } from "../utils/inputSanitization.js";
 
 const router = Router();
 const users = new Map<string, { id: string; name: string; email: string; passwordHash: string; role: "CUSTOMER" | "PARTNER" | "ADMIN" }>();
@@ -42,6 +43,22 @@ const defaultNotificationPreferences = {
   bookingNotifications: true,
   paymentNotifications: true,
   marketingMessages: false
+};
+const relationshipPatterns = {
+  embedded: {
+    orderId: "order-101",
+    customer: { id: "customer-7", name: "Asha" },
+    items: [{ type: "PACKAGE", weightKg: 2 }]
+  },
+  referenced: {
+    orderId: "order-101",
+    customerId: "customer-7",
+    itemIds: ["parcel-12"]
+  },
+  guidance: {
+    embed: "Use for small, bounded data read and updated with its parent.",
+    reference: "Use for independently managed or shared entities and unbounded relationships."
+  }
 };
 function isAiToolName(name: string): name is keyof typeof aiToolSchemas {
   return aiToolNames.includes(name as typeof aiToolNames[number]);
@@ -68,7 +85,7 @@ export async function socketCanShareLocation(bookingId: string, userId: string, 
 }
 
 const authSchema = z.object({
-  name: z.string().min(2).optional(),
+  name: textInput(2, 100).optional(),
   email: z.string().email(),
   password: z.string().min(12)
 });
@@ -118,7 +135,7 @@ router.post("/auth/register", async (req, res, next) => {
 router.post("/partners/register", async (req, res, next) => {
   try {
     const input = authSchema.extend({
-      name: z.string().min(2),
+      name: textInput(2, 100),
       vehicleType: z.enum(["BIKE", "SCOOTER", "CAR", "VAN"])
     }).parse(req.body);
     const email = input.email.trim().toLowerCase();
@@ -155,7 +172,7 @@ router.post("/auth/bootstrap-admin", async (req, res, next) => {
   try {
     const input = z.object({
       bootstrapToken: z.string().min(32),
-      name: z.string().min(2),
+      name: textInput(2, 100),
       email: z.string().email(),
       password: z.string().min(12)
     }).parse(req.body);
@@ -213,11 +230,11 @@ router.post("/auth/login", async (req, res, next) => {
 });
 
 const bookingSchema = z.object({
-  pickup: z.string().min(3),
-  destination: z.string().min(3),
+  pickup: textInput(3, 300),
+  destination: textInput(3, 300),
   parcelType: z.enum(["DOCUMENT", "PACKAGE", "FOOD", "FRAGILE", "OTHER"]),
   weightKg: z.number().positive().max(100),
-  description: z.string().max(500).optional()
+  description: textInput(0, 500).optional()
 });
 
 async function createBookingRecord(customerId: string, input: z.infer<typeof bookingSchema>) {
@@ -361,8 +378,8 @@ router.get("/partners/me/earnings", authenticate, authorize("PARTNER"), async (r
 router.post("/maps/route", async (req, res, next) => {
   try {
     const { pickup, destination } = z.object({
-      pickup: z.string().min(3).max(300),
-      destination: z.string().min(3).max(300)
+      pickup: textInput(3, 300),
+      destination: textInput(3, 300)
     }).parse(req.body);
     const route = await estimateDeliveryRoute(pickup, destination);
     res.json({
@@ -501,7 +518,7 @@ router.post("/bookings/:id/review", authenticate, authorize("CUSTOMER"), async (
   if (!booking) return next(new AppError(404, "Booking not found", "NOT_FOUND"));
   if (booking.customerId !== req.user!.id) return next(new AppError(403, "You cannot review this booking", "FORBIDDEN"));
   if (booking.status !== "DELIVERED") return next(new AppError(409, "Only delivered bookings can be reviewed", "INVALID_TRANSITION"));
-  const input = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().max(500).optional() }).parse(req.body);
+  const input = z.object({ rating: z.number().int().min(1).max(5), comment: textInput(0, 500).optional() }).parse(req.body);
   if (isPostgresConfigured()) {
     const review = await prisma.review.create({ data: { bookingId, customerId: req.user!.id, ...input } });
     return res.status(201).json({ review });
@@ -747,7 +764,7 @@ router.get("/users/me", authenticate, async (req: AuthRequest, res, next) => {
 });
 
 router.patch("/users/me", authenticate, async (req: AuthRequest, res, next) => {
-  const { name } = z.object({ name: z.string().min(2).max(100) }).parse(req.body);
+  const { name } = z.object({ name: textInput(2, 100) }).parse(req.body);
   if (isPostgresConfigured()) {
     const user = await prisma.user.update({
       where: { id: req.user!.id },
@@ -940,7 +957,7 @@ router.post("/partners/documents", authenticate, authorize("PARTNER"), upload.si
 });
 
 router.post("/support/tickets", authenticate, async (req: AuthRequest, res) => {
-  const input = z.object({ subject: z.string().min(3).max(150), message: z.string().min(10).max(3000), priority: z.enum(["LOW", "NORMAL", "HIGH"]).optional() }).parse(req.body);
+  const input = z.object({ subject: textInput(3, 150), message: textInput(10, 3000), priority: z.enum(["LOW", "NORMAL", "HIGH"]).optional() }).parse(req.body);
   if (isPostgresConfigured()) {
     const ticket = await prisma.supportTicket.create({
       data: { userId: req.user!.id, ...input, priority: input.priority || "NORMAL" }
@@ -967,7 +984,7 @@ router.get("/support/tickets/mine", authenticate, async (req: AuthRequest, res) 
 });
 
 router.post("/mongo/chat-messages", authenticate, async (req: AuthRequest, res) => {
-  const input = z.object({ conversationId: z.string().min(1), role: z.enum(["USER", "ASSISTANT", "SYSTEM"]), content: z.string().min(1).max(5000) }).parse(req.body);
+  const input = z.object({ conversationId: textInput(1, 100), role: z.enum(["USER", "ASSISTANT", "SYSTEM"]), content: textInput(1, 5000) }).parse(req.body);
   if (mongoose.connection.readyState === 1) {
     const message = await PersistedChatMessage.create({ ...input, userId: req.user!.id });
     return res.status(201).json({ message, storage: "MONGODB" });
@@ -995,7 +1012,7 @@ router.get("/mongo/chat-messages", authenticate, async (req: AuthRequest, res) =
 
 router.patch("/mongo/chat-messages/:id", authenticate, async (req: AuthRequest, res, next) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const input = z.object({ content: z.string().min(1).max(5000) }).parse(req.body);
+  const input = z.object({ content: textInput(1, 5000) }).parse(req.body);
   if (mongoose.connection.readyState === 1) {
     const filter = req.user!.role === "ADMIN" ? { _id: id } : { _id: id, userId: req.user!.id };
     const message = await PersistedChatMessage.findOneAndUpdate(filter, { $set: input }, { new: true, runValidators: true });
@@ -1027,8 +1044,8 @@ router.post("/notifications", authenticate, authorize("ADMIN"), async (req, res)
   const input = z.object({
     userId: z.string().min(1),
     type: z.string().min(1).max(60),
-    title: z.string().min(1).max(160),
-    body: z.string().min(1).max(1000)
+    title: textInput(1, 160),
+    body: textInput(1, 1000)
   }).parse(req.body);
   if (mongoose.connection.readyState === 1) {
     const notification = await PersistedNotification.create(input);
@@ -1069,8 +1086,8 @@ router.post("/notifications/email", authenticate, authorize("ADMIN"), async (req
   try {
     const input = z.object({
       to: z.string().email(),
-      subject: z.string().min(3).max(180),
-      text: z.string().min(1).max(5000)
+      subject: textInput(3, 180),
+      text: textInput(1, 5000)
     }).parse(req.body);
     const apiKey = process.env.RESEND_API_KEY;
     const from = process.env.RESEND_FROM_EMAIL;
@@ -1216,7 +1233,7 @@ router.get("/admin/payments", authenticate, authorize("ADMIN"), async (_req, res
 
 router.post("/ai/chat", authenticate, async (req: AuthRequest, res) => {
   const { message, confirmed = false, conversationId, confirmedBooking, confirmedCancellationBookingId } = z.object({
-    message: z.string().min(1).max(2000),
+    message: textInput(1, 2000),
     confirmed: z.boolean().optional(),
     conversationId: z.string().optional(),
     confirmedBooking: aiToolSchemas.createBooking.optional(),
@@ -1466,6 +1483,7 @@ router.get("/system/sql-lab", authenticate, authorize("ADMIN"), (_req, res) => {
 router.get("/system/mongo-lab", authenticate, authorize("ADMIN"), (_req, res) => {
   res.json({
     crud: "/mongo/chat-messages",
+    relationshipPatterns,
     aggregation: [
       { $match: { createdAt: { $gte: "2026-01-01T00:00:00Z" } } },
       { $group: { _id: "$action", count: { $sum: 1 } } },
@@ -1490,8 +1508,27 @@ router.get("/system/integrations", (_req, res) => {
   });
 });
 
+router.get("/system/input-safety-demo", (_req, res) => {
+  const sample = "  cafe\u0301 delivery\u0000  ";
+  res.json({
+    inputPreview: JSON.stringify(sample),
+    normalized: sanitizeTextInput(sample),
+    sqlProtection: "Prisma values are parameterized; never concatenate input into SQL.",
+    htmlProtection: "React escapes text by default; do not render untrusted HTML."
+  });
+});
+
 router.get("/health", (_req, res) => res.json({ status: "ok", timestamp: new Date().toISOString() }));
-router.get("/technical-lab", (_req, res) => res.json({ concepts: ["closures", "event-loop", "hoisting", "REST", "JWT", "MongoDB", "Prisma", "Redis", "WebSocket", "AI"], mode: "STATIC_DEMONSTRATIONS" }));
+router.get("/technical-lab", (_req, res) => res.json({
+  concepts: [
+    "closures", "event-loop", "hoisting", "promises-vs-callbacks",
+    "embedding-vs-referencing", "input-sanitization", "responsive-layout",
+    "server-side-rendering", "git-workflow", "REST", "JWT", "MongoDB",
+    "Prisma", "Redis", "WebSocket", "AI"
+  ],
+  relationshipPatterns,
+  mode: "INTERACTIVE_DEMONSTRATIONS"
+}));
 router.use((_req, _res, next) => next(new AppError(404, "Route not found", "NOT_FOUND")));
 
 export default router;

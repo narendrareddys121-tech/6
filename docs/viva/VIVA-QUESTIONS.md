@@ -73,8 +73,37 @@ Creating a delivery is a consequential action. The user must confirm the display
 No. Pattern checks and tool allowlists are defense-in-depth measures, not a complete solution. Inputs, tool arguments, permissions, and outputs still need validation.
 
 **Are the model evaluation cases actually run against a live model?**
-
 No. The current evaluation list is fixture data; live provider evaluation is incomplete and requires credentials and an execution harness.
+
+## Frontend, JavaScript, and engineering workflow
+
+**What does the hoisting demonstration prove?**
+
+A function declaration can be invoked in its scope before its textual declaration. The Technical Lab runs this example rather than only showing a definition.
+
+**When would you use a callback versus a Promise?**
+
+Callbacks pass a completion function to an asynchronous operation. Promises represent a future result and compose with `then` or `async`/`await`; the Technical Lab runs both styles.
+
+**When should a MongoDB relationship be embedded or referenced?**
+
+Embed small, bounded data that is read and updated with its parent. Reference shared, independently managed, or unbounded entities to avoid duplicated or growing parent documents.
+
+**How is responsive behavior implemented?**
+
+CSS media queries change navigation and grid columns at tablet/mobile breakpoints. The Technical Lab reports the current viewport, and its cards reflow from three to two to one column.
+
+**Where is server-side rendering demonstrated?**
+
+`/status` is an async Next.js server component that performs no-store API requests and renders a server-generated timestamp for each request.
+
+**What does the Git workflow automate?**
+
+GitHub Actions runs Prisma client generation, the workspace build, and tests for pushes and pull requests to `main`. Review and merge policy is documented separately; CI does not replace code review.
+
+**Does input normalization alone prevent XSS or SQL injection?**
+
+No. Normalization removes unsafe control characters and validates lengths. SQL still uses parameterized Prisma operations, and rendered text uses React's contextual escaping; untrusted HTML must not be injected.
 
 ## Testing and honest limitations
 

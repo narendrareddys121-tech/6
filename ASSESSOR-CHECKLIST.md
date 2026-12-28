@@ -2,7 +2,7 @@
 
 ## Before the demonstration
 - [ ] Install the workspace dependencies and run `npx prisma generate`.
-- [ ] Run `npm run build` and `npm test`; current verified result is 27 backend tests and 3 frontend tests passing.
+- [ ] Run `npm run build` and `npm test`; current verified result is 31 backend tests and 8 frontend tests passing.
 - [ ] Start both services with `npm run dev`. The frontend runs at `http://localhost:3000`; the API health endpoint is `http://localhost:4000/api/v1/health`.
 - [ ] Check `/status` and explain which integrations are connected, unavailable, or in demo mode.
 - [ ] Do not present fallback data or unconfigured provider integrations as live production services.
@@ -13,7 +13,7 @@
 3. Create a booking and follow its status/tracking, payment, and invoice links. Payment requires configured provider credentials to complete externally.
 4. Open notification preferences and support. Show a support ticket in the customer history and the admin support queue.
 5. Register/sign in as a partner after approval, accept an available request, advance its allowed status, and share device location only after granting browser permission.
-6. Open the Technical Lab to run the closure, event-loop, and hoisting demonstrations.
+6. Open the Technical Lab to run the JavaScript, NoSQL relationship, input-safety, responsive-layout, SSR, and Git workflow demonstrations.
 
 ## Evidence and scope boundaries
 - The 57 named concepts and per-concept status are in [docs/assessor/coverage-57.md](./docs/assessor/coverage-57.md).

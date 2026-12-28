@@ -18,9 +18,12 @@
 - Customer notification preferences, support ticket submission/history, admin support queue, and authenticated booking invoices with print/save-to-PDF.
 - Partner availability/status actions and permission-based browser geolocation sharing for assigned deliveries.
 - Browser-based loading/error states and a responsive blue/navy interface across the principal product routes.
+- Plain-text input normalization (Unicode normalization, control-character removal, and post-normalization length checks) is applied to user-provided names, routes, messages, and support text. Prisma values remain parameterized; React renders untrusted values as text.
+- Technical Lab now runs explicit demos for function hoisting, promises versus callbacks, embedded versus referenced document shapes, input safety, responsive breakpoints, SSR, and the Git/CI flow.
+- GitHub Actions CI is configured for pushes and pull requests to `main`; the remote workflow result remains dependent on GitHub runner execution.
 - Executable browser demonstrations for closures, event-loop ordering, and function declaration hoisting.
 - Local RAG retrieval uses sparse TF-IDF vectors with cosine ranking over the delivery knowledge base; the local answer is extractive, not LLM-generated.
-- Unit/integration tests for auth, validation, route protection, AI confirmation, rate limiting, local retrieval, route fallback, and booking UI behavior. Current local tests: 27 backend and 3 frontend passing; both builds succeed.
+- Unit/integration tests for auth, input normalization, validation, route protection, AI confirmation, rate limiting, local retrieval, route fallback, SSR markup, and Technical Lab interactions. Verified locally: 31 backend and 8 frontend tests pass; backend/frontend builds and Prisma validation pass.
 
 ## Credential-dependent integrations
 Google OAuth, live Razorpay, Cloudinary, an LLM provider, Google Maps and live MongoDB/Redis

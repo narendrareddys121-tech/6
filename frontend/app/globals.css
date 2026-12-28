@@ -228,6 +228,8 @@ button { color: inherit; }
 .lab-card h3 { margin: 7px 0 8px; font-family: "Aptos Display", "Segoe UI", sans-serif; font-size: 16px; letter-spacing: -.4px; }
 .lab-card p { color: var(--muted); font-size: 13px; line-height: 1.7; }
 .lab-card button, .lab-card .button { margin-top: 8px; }
+.lab-demo-link { margin-top: 7px; display: inline-flex; color: var(--green); font-size: 12px; font-weight: 700; }
+.lab-demo-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lab-card label { color: var(--ink-soft); font-size: 12px; font-weight: 600; }
 .lab-card input:not([type="checkbox"]):not([type="file"]), .lab-card select, .lab-card textarea,
 .search input {
@@ -249,6 +251,7 @@ button { color: inherit; }
 .lab-card textarea { min-height: 105px; resize: vertical; }
 .lab-card input[type="checkbox"] { accent-color: var(--green); }
 .result { margin-top: 12px; padding: 13px 15px; border: 1px solid #e7ece5; border-radius: 11px; color: var(--ink-soft); background: #f7faf6; font-size: 12px; overflow-wrap: anywhere; }
+.lab-card .result { max-height: 280px; overflow: auto; white-space: pre-wrap; }
 [role="alert"].result { border-color: #f0d7d2; color: #9e382e; background: #fff8f6; }
 [role="status"]:empty { display: none; }
 .lab-card small { color: var(--muted); }

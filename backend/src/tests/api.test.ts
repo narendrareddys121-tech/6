@@ -72,11 +72,40 @@ describe("PICKUP API", () => {
   it("returns an explicit local-demo route estimate when Maps credentials are absent", async () => {
     vi.stubEnv("GOOGLE_MAPS_API_KEY", "");
     const response = await request(app).post("/api/v1/maps/route")
-      .send({ pickup: "Koramangala", destination: "Whitefield" });
+      .send({ pickup: "  Koramangala\u0000 ", destination: " Whitefield " });
 
     expect(response.status).toBe(200);
+    expect(response.body.pickup).toBe("Koramangala");
+    expect(response.body.destination).toBe("Whitefield");
     expect(response.body.provider).toBe("LOCAL_DEMO");
     expect(response.body.distanceKm).toBe(12);
+  });
+
+  it("exposes safe input-normalization and injection-awareness guidance", async () => {
+    const response = await request(app).get("/api/v1/system/input-safety-demo");
+
+    expect(response.status).toBe(200);
+    expect(response.body.normalized).toBe("café delivery");
+    expect(response.body.sqlProtection).toContain("parameterized");
+    expect(response.body.htmlProtection).toContain("escapes text");
+  });
+
+  it("publishes the interactive concept examples and Mongo relationship patterns", async () => {
+    const response = await request(app).get("/api/v1/technical-lab");
+
+    expect(response.status).toBe(200);
+    expect(response.body.mode).toBe("INTERACTIVE_DEMONSTRATIONS");
+    expect(response.body.concepts).toEqual(expect.arrayContaining([
+      "hoisting",
+      "promises-vs-callbacks",
+      "embedding-vs-referencing",
+      "input-sanitization",
+      "responsive-layout",
+      "server-side-rendering",
+      "git-workflow"
+    ]));
+    expect(response.body.relationshipPatterns.embedded.customer.name).toBe("Asha");
+    expect(response.body.relationshipPatterns.referenced.customerId).toBe("customer-7");
   });
 
   it("rejects unauthenticated booking creation", async () => {

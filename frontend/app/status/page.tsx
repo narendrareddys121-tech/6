@@ -1,6 +1,9 @@
+import React from "react";
+
 type IntegrationStatuses = Record<string, string>;
 
 export default async function StatusPage() {
+  const renderedAt = new Date().toISOString();
   let apiStatus = "Checking";
   let integrations: IntegrationStatuses | null = null;
   try {
@@ -24,6 +27,7 @@ export default async function StatusPage() {
       <span className="eyebrow">LIVE PLATFORM SNAPSHOT</span>
       <h1>System status</h1>
       <p>Server-rendered health and integration configuration, checked on each request.</p>
+      <p>Rendered by the server at <time dateTime={renderedAt}>{renderedAt}</time>.</p>
       <div className="lab-grid status-grid">
         <article className="lab-card"><span className="eyebrow">API</span><h3>Application server</h3><span className={`status-pill ${apiStatus === "Healthy" ? "is-ready" : "is-warning"}`}><i />{apiStatus}</span></article>
         {integrations && Object.entries(integrations).map(([name, value]) => (

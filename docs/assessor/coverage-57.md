@@ -33,7 +33,7 @@ not counted as a production implementation.
 |24|Local RAG retrieval|Implemented as an executable local demo|/ai/rag ranks the local delivery knowledge base using sparse TF-IDF vectors and cosine similarity; answer generation is extractive, not a live LLM|
 |25|Streaming|Credential-gated; live unverified|GET /ai/stream implements SSE when a provider key is configured; otherwise emits demo chunks|
 |26|Token/cost monitoring|Partial|Live responses expose provider token usage; no persisted usage or real cost calculation|
-|27|Input sanitization|Partial|Zod validation, parameterized Prisma and Helmet; no general sanitization layer|
+|27|Input sanitization|Implemented for plain text|Unicode normalization, control-character removal and post-normalization length constraints in backend/src/utils/inputSanitization.ts; Prisma parameterization and React text escaping are the output-context protections|
 |28|JWT|Implemented|access/refresh issuance, verification, logout and refresh|
 |29|Google OAuth|Credential-gated; live unverified|/auth/google exchange flow requires configured Google credentials|
 |30|Password hashing|Implemented|bcrypt registration/login|
@@ -49,9 +49,9 @@ not counted as a production implementation.
 |40|Form validation|Implemented|HTML constraints and Zod|
 |41|Frontend deployment|Docker-ready|Next standalone build and production API environment|
 |42|Loading/error UI|Implemented|Existing page states plus explicit sign-in, registration, and partner-application pending/error states|
-|43|Responsive layout|Implemented|Shared responsive navigation, page, form, card, and marketing styles for mobile/tablet/desktop|
+|43|Responsive layout|Implemented|Responsive navigation and CSS grid breakpoints (3/2/1 columns); Technical Lab demonstrates and reports current viewport behavior|
 |44|Mongo aggregation|Example only|/system/mongo-lab returns a sample pipeline; it does not run it|
-|45|Embedding vs referencing|Documented only|Design notes; no comparative working example|
+|45|Embedding vs referencing|Implemented as an executable example|Technical Lab fetches embedded and referenced document shapes from /technical-lab; /system/mongo-lab exposes the same comparison|
 |46|Mongo indexing|Partial|Mongoose indexes are declared; explain is an example, not measured output|
 |47|SQL filtering/grouping|Example only|/system/sql-lab returns query text; it does not execute it|
 |48|SQL indexing|Partial|Prisma indexes are declared; EXPLAIN is a sample string, not measured output|
@@ -62,7 +62,7 @@ not counted as a production implementation.
 |53|Redis caching|Partial|Redis-backed fare cache and shared rate-limit counters with local fallbacks; partner availability/booking-lock cache keys remain unused|
 |54|Razorpay payments|Credential-gated; live unverified|Order, signature verification and webhook paths; no live provider credentials/test performed|
 |55|Cron jobs|Configuration only|infrastructure/cron/scheduledJobs.ts lists jobs; no scheduler executes them|
-|56|SSR|Implemented|/status server component|
+|56|SSR|Implemented|/status is an async server component with no-store API requests and a per-request server-render timestamp|
 |57|WebSockets|Partial|JWT-authenticated booking rooms work; partners can share browser GPS with permission, and simulated sources are rejected in production|
 
 ## Additional working product flows
@@ -83,3 +83,14 @@ certify external integrations or production readiness. The detailed prompt names
 57 concepts (19 mandatory and 38 optional), despite also mentioning 63 concepts
 and 25 mandatory items. Six additional mandatory concept names were not supplied,
 so they cannot be mapped or claimed as implemented.
+
+## Additional concepts in the assessor screenshot
+| Concept | Evidence |
+|---|---|
+|JavaScript promises vs callbacks|Interactive comparison in the Technical Lab; frontend behavior test|
+|Git workflow|`.github/workflows/ci.yml` runs Prisma generation, build, and tests on push/PR; `docs/engineering/GIT-WORKFLOW.md` documents the branch/PR workflow|
+|Hoisting|Technical Lab calls a function declaration before its source position|
+|Input sanitization and injection awareness|Plain-text normalization and length checks; Prisma parameterization; React output encoding; tested demo|
+|Responsive layout and styling|Mobile navigation and 3/2/1-column layout breakpoints; viewport demo|
+|Server-side rendering|Dynamic `/status` server component, no-store fetches, request-time timestamp|
+|Embedding vs referencing|Executable JSON comparison and API response with modeled trade-offs|

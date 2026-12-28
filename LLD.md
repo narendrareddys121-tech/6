@@ -14,6 +14,7 @@
 | `backend/src/middleware/` | Authentication, role authorization, and API rate limiting |
 | `backend/src/services/` | Prisma/Redis access, fare and route calculation, AI, and local RAG |
 | `backend/src/models/` | Mongoose document models |
+| `backend/src/utils/inputSanitization.ts` | Plain-text Unicode/control-character normalization and length-constrained Zod schemas |
 | `backend/src/server.ts` | Express setup, error handling, startup probes, HTTP server, and Socket.IO |
 | `prisma/schema.prisma` | Relational data model |
 | `prisma/migrations/` | SQL migration history |
@@ -26,6 +27,8 @@
 - Authentication: `Authorization: Bearer <access-token>` for protected routes.
 - Validation: Zod request schemas; invalid JSON, uploads, validation failures,
   and application errors receive structured error responses.
+- Plain-text fields are Unicode-normalized, stripped of unsafe control
+  characters, trimmed, and length-checked after normalization.
 - Main error shape: `{ "error": { "code": "...", "message": "..." } }`.
 - Unknown routes return 404. Health is exposed at `GET /api/v1/health`.
 
@@ -127,7 +130,15 @@ server-side. OAuth, Cloudinary uploads, and AI provider calls are credential
 gated. AI tools are allowlisted and validate arguments; booking creation and
 cancellation require explicit customer confirmation.
 
-## 7. Persistence, cache, and errors
+## 7. Input and output safety
+
+`sanitizeTextInput` normalizes free text; it is not a universal HTML sanitizer.
+Database values must remain parameterized through Prisma, and UI output must
+use context-safe rendering (React escapes text; do not inject untrusted HTML).
+The Technical Lab's input-safety endpoint demonstrates normalization and these
+injection boundaries.
+
+## 8. Persistence, cache, and errors
 
 - Startup probes PostgreSQL; unavailable PostgreSQL selects explicit
   in-memory fallbacks for supported local workflows. Restarting loses this
@@ -141,7 +152,7 @@ cancellation require explicit customer confirmation.
   to structured responses; unexpected errors are logged and return a generic
   500 response.
 
-## 8. Real-time tracking
+## 9. Real-time tracking
 
 Socket.IO authenticates the handshake using the access JWT. A client can join
 `booking:<id>` only if `socketCanTrack` authorizes its user/role for the booking.
@@ -150,7 +161,7 @@ booking ID, and source), then checked by `socketCanShareLocation`. Approved
 updates are emitted only to that booking room. Production rejects any source
 other than `browser-geolocation`.
 
-## 9. Configuration and local operation
+## 10. Configuration and local operation
 
 Configuration is documented in `.env.example`; secrets belong in `.env` or the
 deployment secret store, never in source control. Typical local commands:
@@ -170,12 +181,12 @@ Build/test commands are `npm run build`, `npm test`, and `npx prisma validate`.
 External providers and durable database behavior require their services and
 valid credentials.
 
-## 10. Verification and known limits
+## 11. Verification and known limits
 
 Automated tests cover booking validation/assignment conflicts, auth and API
-flows, rate limiting, route fallback, local RAG, and selected frontend
-interactions. At document time, the verified suite has 27 backend tests and 3
-frontend tests.
+flows, rate limiting, route fallback, input normalization, local RAG, and
+frontend demonstrations for JavaScript, responsive layout, and server rendering.
+The suite currently contains 31 backend and 8 frontend tests.
 
 The tests do not certify live Google, Razorpay, OAuth, Cloudinary, AI, Docker, or
 production database behavior. SQL/Mongo teaching routes and AI evaluation

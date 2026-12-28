@@ -20,12 +20,20 @@ Bookings:
 Payments, support and AI:
 - `POST /api/v1/payments/order`
 - `POST /api/v1/payments/verify`
+- `POST /api/v1/payments/webhook`
+- `GET /api/v1/bookings/:id/invoice`
 - `POST /api/v1/uploads/parcel`
 - `POST /api/v1/support/tickets`
-- `GET /api/v1/support/tickets`
+- `GET /api/v1/support/tickets/mine`
+- `GET /api/v1/support/tickets` (admin)
 - `POST /api/v1/ai/chat`
 - `GET /api/v1/ai/stream`
 - `GET /api/v1/ai/rag`
 - `GET /api/v1/ai/evaluations`
+
+Technical demonstrations:
+- `GET /api/v1/technical-lab`
+- `GET /api/v1/system/input-safety-demo`
+- `GET /api/v1/system/mongo-lab` (admin)
 
 All write endpoints use Zod validation and centralized error responses.

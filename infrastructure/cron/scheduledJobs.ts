@@ -1,17 +1,12 @@
 export const scheduledJobs = [
   {
-    name: "expire-stale-searches",
+    name: "expire-refresh-tokens",
     schedule: "*/5 * * * *",
-    action: "Move stale PENDING bookings to SEARCHING and append status history."
+    action: "Delete expired PostgreSQL refresh-token records."
   },
   {
-    name: "partner-payout-summary",
-    schedule: "0 1 * * *",
-    action: "Aggregate delivered bookings and create partner earnings summaries."
-  },
-  {
-    name: "token-and-chat-cleanup",
+    name: "purge-old-chat-messages",
     schedule: "0 3 * * *",
-    action: "Revoke expired refresh tokens and remove old transient chat state."
+    action: "Delete MongoDB chat messages older than 90 days."
   }
 ];

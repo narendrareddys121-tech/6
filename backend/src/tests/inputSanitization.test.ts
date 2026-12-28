@@ -16,4 +16,8 @@ describe("Plain-text input normalization and injection awareness", () => {
 
     expect(textInput(1, 100).parse(`  ${injectionShapedText}  `)).toBe(injectionShapedText);
   });
+
+  it("rejects NoSQL operator objects where a plain-text value is required", () => {
+    expect(textInput(1, 100).safeParse({ $ne: "" }).success).toBe(false);
+  });
 });

@@ -13,6 +13,7 @@ import { AppError } from "./utils/errors.js";
 import { connectRedis, redisRateLimitStore } from "./services/redis.js";
 import { createApiRateLimitMiddleware } from "./middleware/apiRateLimit.js";
 import { probePostgres } from "./services/database.js";
+import { startScheduledJobs } from "./services/scheduler.js";
 
 if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || !process.env.JWT_REFRESH_SECRET)) {
   throw new Error("JWT_SECRET and JWT_REFRESH_SECRET must be configured in production.");
@@ -42,6 +43,7 @@ if (process.env.NODE_ENV !== "test") {
   probePostgres().then((connected) => {
     if (!connected) console.warn("PostgreSQL unavailable; using the explicit in-memory demo fallback.");
   });
+  startScheduledJobs();
 }
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

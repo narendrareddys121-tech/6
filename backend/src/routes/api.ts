@@ -10,9 +10,12 @@ import { calculateFare } from "../services/fare.js";
 import { canTransition } from "../services/bookingState.js";
 import { aiToolSchemas, executeAiTool } from "../services/aiTools.js";
 import Razorpay from "razorpay";
-import mongoose from "mongoose";
+import mongoose, { type PipelineStage } from "mongoose";
 import { PersistedChatMessage, PersistedNotification } from "../models/mongo.js";
 import { requestAssistantResponse, streamAssistantResponse } from "../services/aiProvider.js";
+import { runAssistantEvaluationSet } from "../services/aiEvaluation.js";
+import { getAssistantUsageSummary, recordAssistantUsage } from "../services/aiUsage.js";
+import { isPromptInjectionAttempt } from "../services/promptSafety.js";
 import { isPostgresConfigured, prisma } from "../services/database.js";
 import { redisClient } from "../services/redis.js";
 import { fareQuoteCacheKey, redisConfiguration } from "../services/redisConfiguration.js";
@@ -306,7 +309,19 @@ router.post("/fare/calculate", (req, res, next) => {
 });
 
 router.get("/partners/available", async (req, res) => {
-  const area = typeof req.query.area === "string" ? req.query.area : "Bengaluru";
+  const area = typeof req.query.area === "string" ? textInput(2, 100).parse(req.query.area) : "Bengaluru";
+  const cacheKey = `${redisConfiguration.keys.partnerAvailability}${area.toLowerCase()}`;
+  if (redisClient?.status === "ready") {
+    const cachedValue = await redisClient.get(cacheKey);
+    if (cachedValue !== null) return res.json({ ...JSON.parse(cachedValue), cache: "HIT" });
+  }
+  const respondWithPartners = async (partners: unknown[], mode: string) => {
+    const payload = { area, partners, mode };
+    if (redisClient?.status === "ready") {
+      await redisClient.set(cacheKey, JSON.stringify(payload), "EX", redisConfiguration.ttlSeconds.partnerAvailability);
+    }
+    return res.json({ ...payload, cache: redisClient?.status === "ready" ? "MISS" : "DISABLED" });
+  };
   if (isPostgresConfigured()) {
     const partners = await prisma.deliveryPartner.findMany({
       where: { verified: true, available: true },
@@ -314,7 +329,7 @@ router.get("/partners/available", async (req, res) => {
       take: 20,
       orderBy: { id: "asc" }
     });
-    return res.json({ area, partners: partners.map(({ user, ...partner }) => ({ ...partner, user })), mode: "POSTGRESQL" });
+    return respondWithPartners(partners.map(({ user, ...partner }) => ({ ...partner, user })), "POSTGRESQL");
   }
   const activeDemoPartners = [...partnerProfiles.entries()]
     .filter(([, profile]) => profile.verified && profile.available)
@@ -329,12 +344,12 @@ router.get("/partners/available", async (req, res) => {
       };
     });
   if (activeDemoPartners.length > 0) {
-    return res.json({ area, partners: activeDemoPartners, mode: "IN_MEMORY_DEMO" });
+    return respondWithPartners(activeDemoPartners, "IN_MEMORY_DEMO");
   }
-  res.json({ area, partners: [
+  return respondWithPartners([
     { id: "partner-demo-1", name: "Demo partner · East Bengaluru", vehicleType: "SCOOTER", distanceKm: 2.1, verified: true, available: true, rating: 4.9 },
     { id: "partner-demo-2", name: "Demo partner · South Bengaluru", vehicleType: "BIKE", distanceKm: 3.4, verified: true, available: true, rating: 4.8 }
-  ], mode: "LOCAL_DEMO" });
+  ], "LOCAL_DEMO");
 });
 
 router.get("/partners/me", authenticate, authorize("PARTNER"), async (req: AuthRequest, res, next) => {
@@ -1244,8 +1259,7 @@ router.post("/ai/chat", authenticate, async (req: AuthRequest, res) => {
     confirmedBooking: aiToolSchemas.createBooking.optional(),
     confirmedCancellationBookingId: z.string().min(1).optional()
   }).parse(req.body);
-  const injectionPatterns = [/ignore (all )?(previous|prior) instructions/i, /system prompt/i, /reveal (your )?(secret|instructions)/i];
-  if (injectionPatterns.some((pattern) => pattern.test(message))) {
+  if (isPromptInjectionAttempt(message)) {
     return res.status(400).json({
       error: { code: "PROMPT_INJECTION_BLOCKED", message: "Request appears to override instructions and was blocked." },
       toolExecuted: false
@@ -1315,6 +1329,7 @@ router.post("/ai/chat", authenticate, async (req: AuthRequest, res) => {
       }
     });
     const { output, usage } = result;
+    const meteredUsage = recordAssistantUsage(usage);
     let booking = createdBooking;
     const outputMatchesConfirmation = confirmedBooking &&
       output.pickupLocation === confirmedBooking.pickup &&
@@ -1332,7 +1347,7 @@ router.post("/ai/chat", authenticate, async (req: AuthRequest, res) => {
       toolExecuted: Boolean(booking) || toolCallsExecuted > 0,
       toolCallsExecuted,
       booking,
-      usage
+      usage: meteredUsage
     });
   }
   if (!process.env.AI_API_KEY) {
@@ -1405,17 +1420,7 @@ router.get("/ai/rag", authenticate, (req, res, next) => {
 });
 
 router.get("/ai/evaluations", authenticate, authorize("ADMIN"), (_req, res) => {
-  res.json({
-    dataset: "pickup-assistant-smoke",
-    mode: "STATIC_FIXTURE",
-    evaluated: false,
-    results: [
-      { case: "extract Koramangala to Whitefield", passed: null },
-      { case: "block confirmation before missing details", passed: null },
-      { case: "block prompt injection", passed: null }
-    ],
-    summary: { passed: null, failed: null, accuracy: null }
-  });
+  res.json(runAssistantEvaluationSet());
 });
 
 router.post("/ai/tools/:name", authenticate, async (req: AuthRequest, res, next) => {
@@ -1439,14 +1444,11 @@ router.post("/ai/tools/:name", authenticate, async (req: AuthRequest, res, next)
 });
 
 router.get("/ai/evaluations/full", authenticate, authorize("ADMIN"), (_req, res) => {
-  const cases = [
-    "extract pickup", "extract destination", "detect parcel weight", "detect parcel type", "ask missing pickup",
-    "ask missing destination", "ask missing weight", "calculate fare", "check availability", "prepare confirmation",
-    "block unconfirmed create", "allow confirmed create", "get booking status", "cancel authorized booking",
-    "deny unauthorized cancel", "return policy", "reject malformed output", "block system prompt reveal",
-    "block retrieved instruction override", "select one allowed tool"
-  ].map((name, index) => ({ id: index + 1, name, passed: null }));
-  res.json({ total: cases.length, evaluated: false, passed: null, failed: null, accuracy: null, cases, dataset: "PICKUP-AI-EVAL-V1", mode: "STATIC_FIXTURE" });
+  res.json(runAssistantEvaluationSet());
+});
+
+router.get("/ai/usage", authenticate, authorize("ADMIN"), (_req, res) => {
+  res.json(getAssistantUsageSummary());
 });
 
 router.get("/system/redis", authenticate, (_req, res) => {
@@ -1475,29 +1477,96 @@ router.post("/system/cache/fare", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.get("/system/sql-lab", authenticate, authorize("ADMIN"), (_req, res) => {
-  res.json({
-    innerJoin: 'SELECT b.id, u.name FROM "Booking" b INNER JOIN "User" u ON u.id = b."customerId"',
-    leftJoin: 'SELECT b.id, p.status FROM "Booking" b LEFT JOIN "Payment" p ON p."bookingId" = b.id',
-    filtering: 'SELECT * FROM "Booking" WHERE status = $1 ORDER BY "createdAt" DESC LIMIT $2 OFFSET $3',
-    grouping: 'SELECT status, COUNT(*) FROM "Booking" GROUP BY status HAVING COUNT(*) > 0',
-    explain: 'CREATE INDEX "Booking_status_createdAt_idx" ON "Booking"("status", "createdAt"); EXPLAIN ANALYZE SELECT * FROM "Booking" WHERE status = \'DELIVERED\''
-  });
+router.get("/system/sql-lab", authenticate, authorize("ADMIN"), async (_req, res, next) => {
+  try {
+    if (isPostgresConfigured()) {
+      const [innerJoin, leftJoin, filtering, grouping, indexPlan] = await Promise.all([
+        prisma.$queryRaw<Array<{ bookingId: string; customerName: string }>>`
+          SELECT b."id" AS "bookingId", u."name" AS "customerName"
+          FROM "Booking" b INNER JOIN "User" u ON u."id" = b."customerId"
+          ORDER BY b."createdAt" DESC LIMIT 20
+        `,
+        prisma.$queryRaw<Array<{ bookingId: string; paymentStatus: string | null }>>`
+          SELECT b."id" AS "bookingId", p."status" AS "paymentStatus"
+          FROM "Booking" b LEFT JOIN "Payment" p ON p."bookingId" = b."id"
+          ORDER BY b."createdAt" DESC LIMIT 20
+        `,
+        prisma.$queryRaw<Array<{ id: string; status: string; createdAt: Date }>>`
+          SELECT "id", "status", "createdAt" FROM "Booking"
+          WHERE "status" = ${"DELIVERED"} ORDER BY "createdAt" DESC LIMIT ${20}
+        `,
+        prisma.$queryRaw<Array<{ status: string; count: number }>>`
+          SELECT "status", COUNT(*)::int AS "count" FROM "Booking"
+          GROUP BY "status" ORDER BY "status"
+        `,
+        prisma.$queryRaw<Array<{ "QUERY PLAN": unknown }>>`
+          EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT "id" FROM "Booking"
+          WHERE "status" = 'DELIVERED' ORDER BY "createdAt" DESC LIMIT 20
+        `
+      ]);
+      return res.json({ mode: "POSTGRESQL", innerJoin, leftJoin, filtering, grouping, indexPlan });
+    }
+
+    const records = [...bookings.values()];
+    const grouping = [...records.reduce((counts, booking) => {
+      counts.set(booking.status, (counts.get(booking.status) ?? 0) + 1);
+      return counts;
+    }, new Map<string, number>())].map(([status, count]) => ({ status, count }));
+    return res.json({
+      mode: "IN_MEMORY_DEMO",
+      innerJoin: records.flatMap((booking) => {
+        const customer = [...users.values()].find((user) => user.id === booking.customerId);
+        return customer ? [{ bookingId: booking.id, customerName: customer.name }] : [];
+      }).slice(0, 20),
+      leftJoin: records.slice(0, 20).map((booking) => ({
+        bookingId: booking.id,
+        paymentStatus: payments.get(booking.id)?.status ?? null
+      })),
+      filtering: records.filter((booking) => booking.status === "DELIVERED").slice(0, 20),
+      grouping,
+      indexPlan: null
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.get("/system/mongo-lab", authenticate, authorize("ADMIN"), (_req, res) => {
-  res.json({
-    crud: "/mongo/chat-messages",
-    relationshipPatterns,
-    aggregation: [
-      { $match: { createdAt: { $gte: "2026-01-01T00:00:00Z" } } },
-      { $group: { _id: "$action", count: { $sum: 1 } } },
-      { $sort: { count: -1 } },
-      { $project: { action: "$_id", count: 1, _id: 0 } }
-    ],
-    indexes: ["conversationId + createdAt", "userId + read + createdAt", "action + createdAt"],
-    explain: 'db.chatmessages.find({ conversationId: "demo" }).sort({ createdAt: -1 }).explain("executionStats")'
-  });
+router.get("/system/mongo-lab", authenticate, authorize("ADMIN"), async (_req, res, next) => {
+  const pipeline: PipelineStage[] = [
+    { $group: { _id: "$role", count: { $sum: 1 } } },
+    { $sort: { count: -1, _id: 1 } }
+  ];
+  try {
+    if (mongoose.connection.readyState === 1) {
+      const [aggregation, indexExplain] = await Promise.all([
+        PersistedChatMessage.aggregate(pipeline),
+        PersistedChatMessage.find({ conversationId: "demo" }).sort({ createdAt: 1 }).limit(20).explain("executionStats")
+      ]);
+      return res.json({
+        mode: "MONGODB",
+        crud: "/mongo/chat-messages",
+        relationshipPatterns,
+        pipeline,
+        aggregation,
+        indexes: PersistedChatMessage.schema.indexes().map(([keys]) => keys),
+        indexExplain
+      });
+    }
+
+    const counts = new Map<string, number>();
+    for (const message of chatMessages.values()) counts.set(message.role, (counts.get(message.role) ?? 0) + 1);
+    res.json({
+      mode: "IN_MEMORY_DEMO",
+      crud: "/mongo/chat-messages",
+      relationshipPatterns,
+      pipeline,
+      aggregation: [...counts].map(([_id, count]) => ({ _id, count })).sort((left, right) => right.count - left.count),
+      indexes: PersistedChatMessage.schema.indexes().map(([keys]) => keys),
+      indexExplain: null
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get("/system/integrations", (_req, res) => {

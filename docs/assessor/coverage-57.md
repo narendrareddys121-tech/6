@@ -13,7 +13,7 @@ not counted as a production implementation.
 |4|Problem modeling|Implemented|Prisma entities and docs/database/schema.md|
 |5|RESTful endpoints|Implemented|backend/src/routes/api.ts|
 |6|Server-side error handling|Implemented|Zod/AppError centralized middleware|
-|7|System design|Partial|Integration/status endpoint and schema exist; production deployment was not exercised|
+|7|System design|Implemented as a documented architecture|HLD/LLD cover frontend, API, PostgreSQL, MongoDB, Redis, AI and provider boundaries; live deployment is separately unverified|
 |8|Async API fetching|Implemented|Next.js client pages|
 |9|Client-side routing|Implemented|Next.js App Router pages|
 |10|Closures|Implemented as an executable local demo|Technical Lab runs and displays a closure-backed counter|
@@ -23,16 +23,16 @@ not counted as a production implementation.
 |14|useEffect|Implemented|technical lab, tracking, admin|
 |15|useState|Implemented|booking, assistant, tracking, partner|
 |16|Mongo CRUD|Working with demo fallback|/mongo/chat-messages performs Mongo CRUD when connected; otherwise uses in-memory Maps|
-|17|Mongo schema modeling|Partial|Mongoose schemas/indexes exist for chat messages and notifications, not every documented collection|
+|17|Mongo schema modeling|Implemented|Mongoose schemas cover chat messages, notifications, embedded/reference delivery records, customers, and parcels|
 |18|SQL PK/FK|Implemented|prisma/schema.prisma and migration|
-|19|SQL JOINs|Example only|/system/sql-lab returns SQL text; it does not execute the displayed queries|
+|19|SQL JOINs|Implemented when PostgreSQL is connected|`/system/sql-lab` executes INNER and LEFT JOIN queries; the unavailable-database response is explicitly marked as an in-memory demo|
 |20|Function/tool use|Implemented locally; live LLM credential-gated|Allowlisted tool loop in /ai/chat; create/cancel/status are authenticated and confirmation-gated|
-|21|LLM evaluation set|Demo fixture only|Evaluation endpoints list static cases as unevaluated; they do not execute model evaluations|
-|22|Multi-step agent|Partial|Bounded tool-call loop (up to four turns); no persistent agent memory/planning|
-|23|Prompt injection defenses|Partial|Input pattern blocks, tool allowlist and response validation; not a comprehensive defense|
+|21|LLM evaluation set|Executable local policy evaluation|`/ai/evaluations/full` runs retrieval, injection, and tool-schema cases; live model quality still requires provider-backed evaluation|
+|22|Multi-step agent|Implemented as a bounded tool-call loop|Up to four provider turns; tool calls are validated and mutating actions require matching user confirmation; no persistent agent memory|
+|23|Prompt injection defenses|Layered defenses implemented|Input pattern checks, tool allowlisting, strict tool schemas, output validation and confirmation checks; not represented as a complete security guarantee|
 |24|Local RAG retrieval|Implemented as an executable local demo|/ai/rag ranks the local delivery knowledge base using sparse TF-IDF vectors and cosine similarity; answer generation is extractive, not a live LLM|
 |25|Streaming|Credential-gated; live unverified|GET /ai/stream implements SSE when a provider key is configured; otherwise emits demo chunks|
-|26|Token/cost monitoring|Partial|Live responses expose provider token usage; no persisted usage or real cost calculation|
+|26|Token/cost monitoring|Process-level tracking implemented|Live provider usage is aggregated by day/model; cost is estimated from configured per-million-token rates and explicitly unavailable when rates are unset; in-memory totals reset on restart|
 |27|Input sanitization|Implemented for plain text|Unicode normalization, control-character removal and post-normalization length constraints in backend/src/utils/inputSanitization.ts; Prisma parameterization and React text escaping are the output-context protections|
 |28|JWT|Implemented|access/refresh issuance, verification, logout and refresh|
 |29|Google OAuth|Credential-gated; live unverified|/auth/google exchange flow requires configured Google credentials|
@@ -50,20 +50,20 @@ not counted as a production implementation.
 |41|Frontend deployment|Docker-ready|Next standalone build and production API environment|
 |42|Loading/error UI|Implemented|Existing page states plus explicit sign-in, registration, and partner-application pending/error states|
 |43|Responsive layout|Implemented|Responsive navigation and CSS grid breakpoints (3/2/1 columns); Technical Lab demonstrates and reports current viewport behavior|
-|44|Mongo aggregation|Example only|/system/mongo-lab returns a sample pipeline; it does not run it|
+|44|Mongo aggregation|Implemented when MongoDB is connected|`/system/mongo-lab` executes a role-count aggregation; disconnected mode computes an explicitly labeled in-memory result|
 |45|Embedding vs referencing|Implemented with Mongoose schemas and an executable example|`backend/src/models/mongo.ts`: EmbeddedDeliveryExample stores customer/parcel subdocuments; ReferencedDeliveryExample uses ObjectId refs; schema/index tests and Technical Lab evidence|
-|46|Mongo indexing|Partial|Mongoose indexes are declared; explain is an example, not measured output|
-|47|SQL filtering/grouping|Example only|/system/sql-lab returns query text; it does not execute it|
-|48|SQL indexing|Partial|Prisma indexes are declared; EXPLAIN is a sample string, not measured output|
+|46|Mongo indexing|Implemented when MongoDB is connected|`/system/mongo-lab` reports schema indexes and runs `explain("executionStats")` on the indexed chat query|
+|47|SQL filtering/grouping|Implemented when PostgreSQL is connected|`/system/sql-lab` executes parameterized filtering, ordering, and grouping queries; disconnected mode is explicitly labeled|
+|48|SQL indexing|Implemented when PostgreSQL is connected|`/system/sql-lab` executes `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` against the status/createdAt index query|
 |49|Normalization|Implemented|3NF Prisma entities and documentation|
 |50|Prisma ORM|Implemented|schema, relations, migrations and generated client|
 |51|Transactions|Implemented in selected workflows|Prisma transactions protect booking creation, assignment/state, and payment operations; database runtime unverified|
 |52|Third-party APIs|Credential-gated; live unverified|Google Routes API is used for route estimates when configured; otherwise routes are explicitly labeled LOCAL_DEMO. OAuth, Razorpay, Cloudinary and AI also require provider credentials|
-|53|Redis caching|Partial|Redis-backed fare cache and shared rate-limit counters with local fallbacks; partner availability/booking-lock cache keys remain unused|
+|53|Redis caching|Implemented with explicit fallback|Fare estimates and partner availability use TTL-backed Redis caches; rate-limit counters use atomic Redis operations; process/in-memory fallbacks are labeled|
 |54|Razorpay payments|Credential-gated; live unverified|Order, signature verification and webhook paths; no live provider credentials/test performed|
-|55|Cron jobs|Configuration only|infrastructure/cron/scheduledJobs.ts lists jobs; no scheduler executes them|
+|55|Cron jobs|Implemented|A minute-resolution scheduler executes expired-token cleanup every five minutes and old-chat cleanup daily; jobs skip cleanly when their database is unavailable|
 |56|SSR|Implemented|/status is an async server component with no-store API requests and a per-request server-render timestamp|
-|57|WebSockets|Partial|JWT-authenticated booking rooms work; partners can share browser GPS with permission, and simulated sources are rejected in production|
+|57|WebSockets|Implemented|JWT-authenticated booking rooms stream tracking updates; location sharing is permission-gated and simulated sources are rejected in production|
 
 ## Additional working product flows
 The booking form requests a route estimate and fare, labels the no-key route as a
@@ -90,7 +90,7 @@ so they cannot be mapped or claimed as implemented.
 |JavaScript promises vs callbacks|Interactive comparison in the Technical Lab; frontend behavior test|
 |Git workflow|`.github/workflows/ci.yml` runs Prisma generation, build, and tests on push/PR; `docs/engineering/GIT-WORKFLOW.md` documents branching, review, and merge|
 |Hoisting|`frontend/app/technical-lab/page.tsx` calls a function declaration before its source position; verified in `frontend/tests/technical-lab.test.tsx`|
-|Input sanitization and injection awareness|`backend/src/utils/inputSanitization.ts` normalizes plain text; Zod schemas apply it to API inputs; Prisma parameterizes database values; React escapes rendered text; normalization/injection boundaries are tested in `backend/src/tests/inputSanitization.test.ts`|
+|Input sanitization and injection awareness|`backend/src/utils/inputSanitization.ts` normalizes plain text; Zod rejects NoSQL operator objects in text fields; Prisma parameterizes database values; React escapes rendered text; tested in `backend/src/tests/inputSanitization.test.ts` and `backend/src/tests/api.test.ts`|
 |Responsive layout and styling|`frontend/app/globals.css` changes grid columns at 980px and 720px; the viewport demo and `frontend/tests/technical-lab.test.tsx` verify adaptive layout behavior|
 |Server-side rendering|`frontend/app/status/page.tsx` is a forced-dynamic server component with no-store API fetches and a request-time timestamp; production build lists `/status` as dynamic|
 |Embedding vs referencing|`backend/src/models/mongo.ts` Mongoose embedded/reference schemas, validation/index tests, and API/Technical Lab examples|

@@ -192,9 +192,9 @@ Automated tests cover booking validation/assignment conflicts, auth and API
 flows, rate limiting, route fallback, input normalization/injection boundaries,
 MongoDB relationship schemas, local RAG, and frontend demonstrations for
 JavaScript, responsive layout, and server rendering. The suite currently
-contains 35 backend and 8 frontend tests.
+contains 43 backend and 8 frontend tests.
 
 The tests do not certify live Google, Razorpay, OAuth, Cloudinary, AI, Docker, or
-production database behavior. SQL/Mongo teaching routes and AI evaluation
-fixtures are not full query/evaluation platforms; scheduled job definitions are
-not executed by a scheduler.
+production database behavior. SQL/Mongo execution plans require connected
+database services; live model-quality evaluation requires explicit provider
+credentials.

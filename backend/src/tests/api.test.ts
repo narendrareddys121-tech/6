@@ -81,6 +81,14 @@ describe("PICKUP API", () => {
     expect(response.body.distanceKm).toBe(12);
   });
 
+  it("reports the explicit cache mode for partner availability", async () => {
+    const response = await request(app).get("/api/v1/partners/available?area=Koramangala");
+
+    expect(response.status).toBe(200);
+    expect(response.body.area).toBe("Koramangala");
+    expect(response.body.cache).toBe("DISABLED");
+  });
+
   it("exposes safe input-normalization and injection-awareness guidance", async () => {
     const response = await request(app).get("/api/v1/system/input-safety-demo");
 
@@ -110,6 +118,36 @@ describe("PICKUP API", () => {
     expect(response.body.relationshipPatterns.referenced.customerId).toBe("customer-7");
   });
 
+  it("runs SQL and Mongo lab queries with explicit local fallbacks", async () => {
+    const bootstrapToken = "test-admin-bootstrap-token-123456";
+    vi.stubEnv("ADMIN_BOOTSTRAP_TOKEN", bootstrapToken);
+    const registration = await request(app).post("/api/v1/auth/bootstrap-admin").send({
+      bootstrapToken,
+      name: "Lab Admin",
+      email: `lab-admin-${Date.now()}@example.com`,
+      password: "secure-admin-password"
+    });
+    const authorization = `Bearer ${registration.body.accessToken}`;
+    const [sqlLab, mongoLab, evaluation, usage] = await Promise.all([
+      request(app).get("/api/v1/system/sql-lab").set("Authorization", authorization),
+      request(app).get("/api/v1/system/mongo-lab").set("Authorization", authorization),
+      request(app).get("/api/v1/ai/evaluations/full").set("Authorization", authorization),
+      request(app).get("/api/v1/ai/usage").set("Authorization", authorization)
+    ]);
+
+    expect(sqlLab.status).toBe(200);
+    expect(sqlLab.body.mode).toBe("IN_MEMORY_DEMO");
+    expect(sqlLab.body.grouping).toEqual([]);
+    expect(sqlLab.body.indexPlan).toBeNull();
+    expect(mongoLab.status).toBe(200);
+    expect(mongoLab.body.mode).toBe("IN_MEMORY_DEMO");
+    expect(mongoLab.body.pipeline).toHaveLength(2);
+    expect(mongoLab.body.indexExplain).toBeNull();
+    expect(evaluation.body.evaluated).toBe(true);
+    expect(evaluation.body.failed).toBe(0);
+    expect(usage.body.retention).toContain("process lifetime");
+  });
+
   it("rejects unauthenticated booking creation", async () => {
     const response = await request(app).post("/api/v1/bookings").send({
       pickup: "Koramangala",
@@ -118,6 +156,19 @@ describe("PICKUP API", () => {
       weightKg: 2
     });
     expect(response.status).toBe(401);
+  });
+
+  it("rejects NoSQL operator objects in validated chat-message fields", async () => {
+    const registration = await request(app).post("/api/v1/auth/register").send({
+      name: "Mongo Input Customer",
+      email: `mongo-input-${Date.now()}@example.com`,
+      password: "secure-password"
+    });
+    const response = await request(app).post("/api/v1/mongo/chat-messages")
+      .set("Authorization", `Bearer ${registration.body.accessToken}`)
+      .send({ conversationId: { $ne: "" }, role: "USER", content: "hello" });
+
+    expect(response.status).toBe(400);
   });
 
   it("returns 404 for unknown routes", async () => {

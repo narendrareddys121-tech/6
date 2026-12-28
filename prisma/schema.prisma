@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  PARTNER
+  ADMIN
+}
+
+model User {
+  id            String           @id @default(cuid())
+  email         String           @unique
+  name          String
+  passwordHash  String?
+  role          Role             @default(CUSTOMER)
+  notificationPreferences Json   @default("{}")
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  bookings      Booking[]        @relation("CustomerBookings")
+  partner       DeliveryPartner?
+  refreshTokens RefreshToken[]
+  reviews       Review[]
+  supportTickets SupportTicket[]
+
+  @@index([role, createdAt])
+}
+
+model DeliveryPartner {
+  id          String            @id @default(cuid())
+  userId      String            @unique
+  user        User              @relation(fields: [userId], references: [id])
+  vehicleType String
+  verified    Boolean           @default(false)
+  available   Boolean           @default(false)
+  latitude    Float?
+  longitude   Float?
+  documents   PartnerDocument[]
+  bookings    Booking[]         @relation("PartnerBookings")
+
+  @@index([available, verified])
+}
+
+model Address {
+  id         String @id @default(cuid())
+  label      String
+  line1      String
+  city       String
+  state      String
+  postalCode String
+  latitude   Float?
+  longitude  Float?
+}
+
+model Booking {
+  id          String                 @id @default(cuid())
+  customerId  String
+  customer    User                   @relation("CustomerBookings", fields: [customerId], references: [id])
+  partnerId   String?
+  partner     DeliveryPartner?       @relation("PartnerBookings", fields: [partnerId], references: [id])
+  pickup      String
+  destination String
+  parcelType  String
+  weightKg    Float
+  description String?
+  distanceKm  Float                  @default(12)
+  estimatedDuration String?
+  routeProvider String                @default("LOCAL_DEMO")
+  status      String                 @default("PENDING")
+  price       Int
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  payment     Payment?
+  review      Review?
+  history     BookingStatusHistory[]
+
+  @@index([customerId, createdAt])
+  @@index([partnerId, status])
+  @@index([status, createdAt])
+}
+
+model BookingStatusHistory {
+  id        String   @id @default(cuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  status    String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([bookingId, createdAt])
+}
+
+model Payment {
+  id                String  @id @default(cuid())
+  bookingId         String  @unique
+  booking           Booking @relation(fields: [bookingId], references: [id])
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  amount            Int
+  currency          String  @default("INR")
+  status            String  @default("CREATED")
+
+  @@index([status, razorpayOrderId])
+}
+
+model Review {
+  id         String  @id @default(cuid())
+  bookingId  String  @unique
+  booking    Booking @relation(fields: [bookingId], references: [id])
+  customerId String
+  customer   User    @relation(fields: [customerId], references: [id])
+  rating     Int
+  comment    String?
+}
+
+model PartnerDocument {
+  id        String          @id @default(cuid())
+  partnerId String
+  partner   DeliveryPartner @relation(fields: [partnerId], references: [id])
+  type      String
+  url       String
+  status    String          @default("PENDING")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  tokenHash String   @unique
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+}
+
+model SupportTicket {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  subject   String
+  message   String
+  status    String   @default("OPEN")
+  priority  String   @default("NORMAL")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}

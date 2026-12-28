@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pickup
+      POSTGRES_USER: pickup
+      POSTGRES_PASSWORD: pickup
+    ports: ["5432:5432"]
+    volumes: ["pickup-postgres:/var/lib/postgresql/data"]
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+    volumes: ["pickup-mongo:/data/db"]
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports: ["4000:4000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://pickup:pickup@postgres:5432/pickup
+      MONGODB_URI: mongodb://mongo:27017/pickup
+      REDIS_URL: redis://redis:6379
+      PORT: 4000
+    depends_on: [postgres, mongo, redis]
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports: ["3000:3000"]
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+      NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
+    depends_on: [backend]
+volumes:
+  pickup-postgres:
+  pickup-mongo:

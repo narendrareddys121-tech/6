@@ -1,200 +1,202 @@
-# PICKUP Low-Level Design
+# PICKUP — Low-Level Design (LLD)
 
-**Status:** Current implementation
+**Repository:** `narendrareddys121-tech/6`  
+**Branch:** `main`  
+**Review date:** 2027-01-01
 
-**Last updated:** 2026-12-28
+> This document is a code-oriented design and verification map. Partial/demo integrations are explicitly labelled; exact route schemas in source remain authoritative.
 
 ## 1. Code organization
 
-| Path | Contents |
+| Path | Responsibility |
 |---|---|
-| `frontend/app/` | Next.js routes and page-level UI |
-| `frontend/services/api.ts` | API base URL, bearer-token attachment, and browser session helpers |
-| `backend/src/routes/api.ts` | REST route handlers, validation, authorization, and workflow coordination |
-| `backend/src/middleware/` | Authentication, role authorization, and API rate limiting |
-| `backend/src/services/` | Prisma/Redis access, fare and route calculation, AI, and local RAG |
-| `backend/src/models/` | Mongoose document models |
-| `backend/src/utils/inputSanitization.ts` | Plain-text Unicode/control-character normalization and length-constrained Zod schemas |
-| `backend/src/server.ts` | Express setup, error handling, startup probes, HTTP server, and Socket.IO |
-| `prisma/schema.prisma` | Relational data model |
-| `prisma/migrations/` | SQL migration history |
-| `backend/src/tests/`, `frontend/tests/` | Vitest unit, API, and UI tests |
+| `frontend/app/` | Next.js App Router pages/layouts |
+| `frontend/components/` | React UI components |
+| `frontend/services/api.ts` | Browser API/session helpers |
+| `backend/src/server.ts` | Express setup, middleware, HTTP server and Socket.IO |
+| `backend/src/routes/api.ts` | Versioned routes and workflow orchestration |
+| `backend/src/middleware/` | Authentication, roles and rate limiting |
+| `backend/src/services/` | Database, Redis, route/fare, AI, retrieval and scheduled-job services |
+| `backend/src/models/` | Mongoose schemas |
+| `backend/src/utils/inputSanitization.ts` | Text normalization and validation helpers |
+| `prisma/schema.prisma` | PostgreSQL relational schema |
+| `prisma/migrations/` | SQL migrations |
+| `backend/src/tests/`, `frontend/tests/` | Automated tests |
 
 ## 2. API conventions
+- Base path: `/api/v1`.
+- JSON bodies except multipart uploads and streaming.
+- Protected API calls use `Authorization: Bearer <access-token>`.
+- Zod validates request bodies/parameters.
+- Central error handling returns a stable error object, for example:
 
-- Base path: `/api/v1`
-- Payloads and responses: JSON, except multipart uploads and server-sent events.
-- Authentication: `Authorization: Bearer <access-token>` for protected routes.
-- Validation: Zod request schemas; invalid JSON, uploads, validation failures,
-  and application errors receive structured error responses.
-- Plain-text fields are Unicode-normalized, stripped of unsafe control
-  characters, trimmed, and length-checked after normalization.
-- Main error shape: `{ "error": { "code": "...", "message": "..." } }`.
-- Unknown routes return 404. Health is exposed at `GET /api/v1/health`.
-
-### Route groups
-
-| Group | Representative routes | Access |
-|---|---|---|
-| Identity | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`; Google OAuth routes | Public login/register; bearer token for logout |
-| Booking | `POST/GET /bookings`, `GET /bookings/:id`, `POST /bookings/:id/assign`, `/status`, `/cancel`, `/location`, `/review`, and `/invoice` | Role and ownership checks |
-| Estimate | `POST /maps/route`, `POST /fare/calculate` | Public estimate endpoints |
-| Partner | `/partners/register`, `/partners/available`, `/partners/me`, availability, earnings, and documents | Partner role for self-service; admin approval |
-| Customer account | `/users/me`, profile updates, notification preferences | Authenticated user |
-| Payment | `/payments/order`, `/payments/verify`, `/payments/webhook` | Customer ownership; webhook signature |
-| Support and notifications | Ticket create/list/status; notification create/list/read/email | User ownership and admin role |
-| AI and labs | `/ai/chat`, `/ai/stream`, `/ai/rag`, evaluation and system routes | Authenticated; selected routes admin-only |
-| Admin | Dashboard, users, bookings, payments, partner approval, and support queue | Admin role |
-
-See `docs/api/endpoints.md` and `backend/src/routes/api.ts` for the maintained
-route inventory and request handlers.
-
-## 3. Identity and authorization
-
-Roles are `CUSTOMER`, `PARTNER`, and `ADMIN`. Registration/login use bcrypt
-password hashing. Access JWTs carry the user identity and role; refresh-token
-records store token hashes, expiry, and revocation state. The authentication
-middleware verifies the token and attaches the validated identity to the
-request. `authorize(...)` rejects roles not permitted by a route.
-
-Partner-only operations additionally check partner profile state. A partner
-must be approved and available before accepting a request. Administrators
-approve partner accounts through protected admin routes.
-
-## 4. Relational model
-
-`prisma/schema.prisma` defines:
-
-- `User` with role, password hash, notification preferences, and relations.
-- `DeliveryPartner` as a one-to-one profile with verification, availability,
-  vehicle type, and optional coordinates.
-- `Booking` with customer, optional partner, free-text pickup/destination,
-  parcel details, route metadata, status, and fare.
-- `BookingStatusHistory` for ordered status events.
-- `Payment`, `Review`, `PartnerDocument`, `RefreshToken`, and `SupportTicket`.
-- `Address` is a standalone address model; current booking routes store address
-  text directly rather than referencing `Address`.
-- `backend/src/models/mongo.ts` includes `EmbeddedDeliveryExample` (embedded customer
-  snapshot and parcel subdocuments) and `ReferencedDeliveryExample` (ObjectId
-  references to separately stored customer and parcel models), with a compound
-  index for customer delivery lookups. Unit tests validate both document shapes
-  and the index declaration without requiring a live MongoDB server.
-
-Indexes cover common user-role, customer-history, partner-status, open-booking,
-payment-state, and support-queue lookups. Booking creation, assignment/state
-updates, and payment updates use Prisma transactions in the PostgreSQL path
-where applicable.
-
-## 5. Booking and fare rules
-
-### Status transitions
-
-```text
-PENDING   -> SEARCHING | ASSIGNED | CANCELLED
-SEARCHING -> ASSIGNED | CANCELLED
-ASSIGNED  -> ACCEPTED | CANCELLED
-ACCEPTED  -> PICKED_UP | CANCELLED
-PICKED_UP -> IN_TRANSIT | CANCELLED
-IN_TRANSIT -> DELIVERED
-DELIVERED, CANCELLED -> terminal
+```json
+{ "error": { "code": "VALIDATION_ERROR", "message": "Request validation failed" } }
 ```
 
-`bookingTransitions` is the transition allowlist. The API rejects invalid
-transitions with a conflict response. Partner transitions are restricted to
-the assigned partner; admins can perform authorized status changes.
+Use 400 for invalid input, 401 for unauthenticated, 403 for forbidden, 404 for missing resources, 409 for state conflicts, 413 for oversized uploads, 429 for rate limiting and 5xx for unexpected/provider errors. Verify route-specific behavior with contract tests.
 
-### Create booking
+### Route groups
+| Group | Example paths | Access rule |
+|---|---|---|
+| Auth | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, Google OAuth | Public entry; refresh/logout validate session |
+| Booking | `/bookings`, `/bookings/:id`, assign/status/cancel/location/review/invoice | Authenticated role and ownership |
+| Estimate | `/maps/route`, `/fare/calculate` | Validate and rate-limit |
+| Partner | `/partners/register`, available/me/availability/earnings/documents | Partner identity; admin approval |
+| User | `/users/me`, profile/preferences | Own profile |
+| Payment | `/payments/order`, verify/webhook | Booking ownership and provider signature |
+| Support | Ticket create/list/status, notifications | Owner or admin |
+| AI | `/ai/chat`, stream/RAG/evaluation routes | Authenticated; admin-only operations where applicable |
+| Admin | Dashboard, users, bookings, payments, partner approval, support | ADMIN role |
 
-1. Require a customer access token and parse `bookingSchema`.
-2. Obtain route distance/duration/provider through `estimateDeliveryRoute`.
-3. Calculate the fare using distance, weight, and parcel type.
-4. Persist the booking and its initial `PENDING` history entry together when
-   PostgreSQL is available.
-5. In demo mode, store the record in process memory and identify that mode in
-   the response.
+## 3. Authentication and authorization
 
-### Assignment
+### Password registration/login
+1. Validate email/password and normalize email consistently.
+2. Hash passwords with bcrypt before persistence.
+3. On login, compare submitted password against stored hash using bcrypt compare.
+4. Issue signed access JWT containing validated user identity/role and bounded expiry.
+5. Store refresh-token hash, expiry and revocation state; do not store raw refresh token.
 
-In PostgreSQL mode, assignment conditionally updates only a booking with no
-partner and an open `PENDING`/`SEARCHING` status, then writes status history in
-the same transaction. A zero-row claim is treated as a conflict. The
-in-memory fallback applies the same availability and open-status rules but does
-not provide cross-process concurrency guarantees.
+### JWT middleware
+- Extract bearer token.
+- Verify signature and expiry using configured secret/key.
+- Reject missing, malformed, expired or invalid tokens.
+- Attach verified user identity/role to request.
+- Role middleware checks permitted roles.
+- Resource handlers independently verify ownership/assignment (customer owns booking, partner assigned to booking).
 
-## 6. Route estimates and integrations
+### Google OAuth
+Credential-gated integration. Verify state/CSRF, callback URI, issuer/audience, verified email, account-linking and privilege assignment. Do not grant privileged roles from untrusted profile claims.
 
-`estimateDeliveryRoute` uses Google Routes when `GOOGLE_MAPS_API_KEY` is
-configured. It requests drive distance and duration, validates the response,
-and uses a 10-second timeout. Provider failures produce explicit 502/504
-application errors. Without the key it returns `{ distanceKm: 12, duration:
-null, provider: "LOCAL_DEMO" }`. The UI must continue to label this as sample
-data.
+## 4. PostgreSQL and Prisma
 
-Razorpay order creation, signature verification, and webhook verification are
-server-side. OAuth, Cloudinary uploads, and AI provider calls are credential
-gated. AI tools are allowlisted and validate arguments; booking creation and
-cancellation require explicit customer confirmation.
+| Model | Purpose / relationship |
+|---|---|
+| User | Primary key, unique email, password hash, role; bookings, partner, tokens, reviews, tickets |
+| DeliveryPartner | Unique User FK; verification/availability; bookings and documents |
+| Address | Standalone address and coordinate model |
+| Booking | Customer FK, optional partner FK, pickup/destination text, parcel, status, price |
+| BookingStatusHistory | Booking FK, status, note, timestamp |
+| Payment | Unique Booking FK, provider IDs, amount, currency, status |
+| Review | Unique Booking FK, Customer FK, rating/comment |
+| PartnerDocument | Partner FK, type, URL and review status |
+| RefreshToken | User FK, unique token hash, expiry/revoked |
+| SupportTicket | User FK, subject/message/status/priority/timestamps |
 
-## 7. Input and output safety
+### Keys, normalization and indexes
+Prisma `@id` defines primary keys; `@relation` defines foreign keys; unique constraints protect email and one-to-one business relationships. User, partner, booking, payment and history are separated. Booking pickup/destination are text values; the standalone Address model is not automatically a normalized booking relation.
 
-`sanitizeTextInput` normalizes free text; it is not a universal HTML sanitizer.
-Database values must remain parameterized through Prisma, and UI output must
-use context-safe rendering (React escapes text; do not inject untrusted HTML).
-The Technical Lab's input-safety endpoint demonstrates normalization and these
-injection boundaries.
+Indexes support role/user time, partner availability/verification, customer booking history, partner/status, booking history, payment status/provider ID and support queues. Validate index use with PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)`; a declared index is not proof of performance.
 
-## 8. Persistence, cache, and errors
+### Transactions
+Selected PostgreSQL workflows use transactions, including booking plus initial history and conditional booking assignment. Assignment must update only a still-eligible unclaimed booking; if no row is updated, return conflict (409). In-memory fallback has no cross-process transaction/concurrency guarantees.
 
-- Startup probes PostgreSQL; unavailable PostgreSQL selects explicit
-  in-memory fallbacks for supported local workflows. Restarting loses this
-  fallback state.
-- Mongoose connects when `MONGODB_URI` is configured; document persistence is
-  distinct from Prisma relational data.
-- Redis is optional. When ready, its atomic counter backs shared rate limits
-  and cache functionality; unavailable Redis uses the repository's defined
-  local fallback behavior.
-- Express middleware maps Zod, Multer, application, and malformed-JSON errors
-  to structured responses; unexpected errors are logged and return a generic
-  500 response.
+## 5. MongoDB / Mongoose
+Models include chat-message and notification documents plus embedded and referenced delivery examples.
 
-## 9. Real-time tracking
+- **Embedding:** bounded child data commonly read with parent and owned by its lifecycle.
+- **Referencing:** shared or independently updated entities.
+- **Indexes:** compound conversation/time and user/read/time indexes are declared; verify actual indexes and query plans.
+- **CRUD evidence:** implement/test create, read, update and delete service/route operations.
+- **Filtering/order/grouping:** test filters, sort, pagination and group operations.
+- **Aggregation:** demonstrate a real pipeline using `$match`, `$group`, `$sort` and projection as appropriate.
 
-Socket.IO authenticates the handshake using the access JWT. A client can join
-`booking:<id>` only if `socketCanTrack` authorizes its user/role for the booking.
-Partner location events are strict-schema validated (latitude/longitude ranges,
-booking ID, and source), then checked by `socketCanShareLocation`. Approved
-updates are emitted only to that booking room. Production rejects any source
-other than `browser-geolocation`.
+Schema definitions alone do not prove Mongo CRUD or aggregation is complete.
 
-## 10. Configuration and local operation
+## 6. Redis
+Optional connection via environment configuration. Redis is used by rate-limit/cache integration points. Production checklist:
+- Namespaced/versioned cache keys.
+- TTL and invalidation on writes.
+- No cross-user leakage through shared cache keys.
+- Atomic counters for rate limiting.
+- Multi-instance tests and explicit outage behavior.
+An in-process fallback is not a distributed counter/cache.
 
-Configuration is documented in `.env.example`; secrets belong in `.env` or the
-deployment secret store, never in source control. Typical local commands:
+## 7. AI application engineering
 
-```powershell
-copy .env.example .env
+### LLM API integration
+Keep provider keys server-side. Configure request timeout, bounded retries, provider error mapping, output validation and safe logs. Verify live/sandbox provider calls with credentials.
+
+### Function calling / tool use
+1. Send conversation and declared tools to provider.
+2. Receive proposed tool name/arguments.
+3. Check name against server-side allowlist.
+4. Validate arguments with a tool-specific Zod schema.
+5. Authenticate caller and authorize resource/action.
+6. Require explicit confirmation for consequential operations.
+7. Execute a narrowly scoped server function.
+8. Return bounded tool output to model and continue if permitted.
+9. Audit safe metadata without secrets or unnecessary personal data.
+
+Never execute arbitrary model-generated code, SQL, shell commands, URLs or unapproved tool names.
+
+### Multi-step agent
+A complete agent needs explicit state, bounded step count, timeout/cancellation, loop detection, retry policy, tool-result validation, authorization at every step and recoverable failure behavior. A chat route/tool schema alone is not a complete agent.
+
+### Prompt injection defenses
+Separate trusted instructions from user/retrieved data. Treat documents, uploads, web content and tool output as untrusted. Do not allow retrieved text to redefine policy or permissions. Restrict tools by allowlist/role, validate arguments, re-check authorization and require confirmation for high-impact actions. Add adversarial tests for indirect instructions, data exfiltration and unauthorized tool calls.
+
+### RAG boundary
+The current local retrieval implementation is lexical TF-IDF-style matching over a small FAQ corpus with cosine similarity. It is not semantic embedding retrieval or a persistent vector database. Full semantic RAG requires document ingestion, chunking, embedding generation, vector persistence/indexing, metadata filters, top-k retrieval, optional reranking, grounded generation and retrieval evaluation.
+
+### Streaming and structured outputs
+Verify streaming route forwards provider chunks incrementally, handles disconnects and provider errors, and renders partial output safely in frontend. Structured outputs require provider schema constraints or strict parse/validation with safe failure/recovery.
+
+### LLM evaluation and cost
+Maintain versioned eval cases with input, expected criteria, safety labels and scoring. Record provider/model, prompt version, latency, token usage, estimated cost and result. Add CI regression thresholds. Do not claim token/cost monitoring until usage is captured, persisted and surfaced.
+
+## 8. Input safety and error handling
+Zod validates types, lengths, ranges and enums. Text normalization removes selected unsafe control characters and normalizes Unicode where applied. Parameterized ORM access prevents SQL string concatenation. React escapes text by default; do not render untrusted HTML. Uploads need type/size checks and safe storage. Central error middleware handles validation, upload, malformed JSON, application and unexpected errors. Sanitization does not neutralize prompt injection; AI content needs separate trust-boundary controls.
+
+## 9. Frontend
+Next.js App Router provides client routing and SSR capability. React components compose pages and reusable UI. `useState` handles local state; `useEffect` handles lifecycle side effects and cleanup. Async API views should include loading, empty, success and error states. Test responsive mobile/tablet/desktop layouts. JavaScript hoisting is a learning/demo concept, not a product subsystem.
+
+## 10. Socket.IO tracking
+1. Client handshake includes access JWT.
+2. Server verifies token and role.
+3. Client requests booking room.
+4. Server checks customer/partner/admin permission.
+5. Partner location payload is schema-validated and coordinate-bounded.
+6. Server checks partner is authorized to share for booking.
+7. Emit only to that booking room.
+8. Reject simulated location source in production.
+
+Test unauthorized joins, wrong partner, invalid coordinates, expired token and simulated production events.
+
+## 11. Scheduled jobs
+Scheduler startup exists, but production cron readiness requires documented job schedule, timezone, idempotency key, persistent state, distributed lock/leader strategy, retries/backoff, monitoring and recovery. A process-local timer alone is unsafe across replicas.
+
+## 12. Razorpay payment
+Create provider order server-side, bind order to authenticated booking and amount, verify signature server-side using documented algorithm/timing-safe comparison, validate webhooks independently and make handling idempotent. Never trust client payment status. Separate sandbox/live secrets and never commit credentials.
+
+## 13. Tests and commands
+Vitest suites exist for selected backend/frontend behavior. Presence of tests is not proof of complete coverage. Add negative and integration tests for DB/provider paths.
+
+```bash
 npm install
 npx prisma generate
 npm run dev
+npm test
+npm run build
+npx prisma validate
 ```
 
-Web: `http://localhost:3000`
+Use disposable PostgreSQL/MongoDB services for integration tests. Provider tests require sandbox credentials.
 
-API: `http://localhost:4000/api/v1`
-
-Build/test commands are `npm run build`, `npm test`, and `npx prisma validate`.
-External providers and durable database behavior require their services and
-valid credentials.
-
-## 11. Verification and known limits
-
-Automated tests cover booking validation/assignment conflicts, auth and API
-flows, rate limiting, route fallback, input normalization/injection boundaries,
-MongoDB relationship schemas, local RAG, and frontend demonstrations for
-JavaScript, responsive layout, and server rendering. The suite currently
-contains 43 backend and 8 frontend tests.
-
-The tests do not certify live Google, Razorpay, OAuth, Cloudinary, AI, Docker, or
-production database behavior. SQL/Mongo execution plans require connected
-database services; live model-quality evaluation requires explicit provider
-credentials.
+## 14. Completion evidence gaps
+| Area | Required evidence |
+|---|---|
+| Semantic RAG | Embedding provider, persistent vector index, retrieval/evaluation tests |
+| Multi-step agent | Bounded state machine, retry/timeout/cancel and auth tests |
+| Prompt injection | Adversarial corpus and enforced data/tool trust boundaries |
+| LLM eval | Versioned set, scores, regression report and CI gate |
+| Token/cost | Persisted usage, price calculation, report and alerts |
+| Mongo CRUD/aggregation | Executed service operations and Mongo integration tests |
+| SQL joins | Tested reporting joins and query-plan evidence |
+| Redis cache | TTL/invalidation and multi-instance tests |
+| Payment | Sandbox order, signature, webhook and idempotency tests |
+| OAuth | State/callback/account-linking tests |
+| Cron | Idempotency, distributed lock, retry/recovery tests |
+| Deployment/Docker | Successful deploy, health checks, migration/rollback and image scan |
+| API tests | Success, validation, auth, ownership, conflict, provider failure and rate-limit coverage |

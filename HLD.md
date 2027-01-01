@@ -1,209 +1,158 @@
 # PICKUP — High-Level Design (HLD)
 
-**Document status:** As-built architecture with explicit gaps  
-**Product:** PICKUP local pickup and delivery platform  
-**Initial service area:** Bengaluru  
-**Last reviewed:** 2027-01-01
+**Repository:** `narendrareddys121-tech/6`  
+**Branch:** `main`  
+**Review date:** 2027-01-01
 
-> This document distinguishes implemented behavior, credential-gated integrations, demonstrations, and planned work. A checklist item is not considered implemented merely because a package, route name, or UI page exists.
+> **Accuracy rule:** This document distinguishes implemented code paths from partial, demo, optional and unverified capabilities. Listing a feature is not proof that it is production-ready. Provider integrations require credentials and sandbox/live verification.
 
-## 1. Purpose and scope
+## 1. Purpose
 
-PICKUP connects customers who need a local parcel collected and delivered, delivery partners who fulfil requests, and administrators who oversee partner approval and operations. The platform includes a customer/partner/admin web application, a versioned API, relational and document data models, optional cache infrastructure, payment and map provider adapters, and an AI-assistance area.
+PICKUP is a local pickup and delivery platform for customers, delivery partners and administrators. Customers create and track bookings; partners accept and fulfill them; administrators oversee users, partners, bookings, payments and support. The product also contains an AI-assistant/retrieval surface.
 
-The repository is an MVP/learning project. It is not represented as a fully production-certified system. In particular, the local RAG implementation is lexical TF-IDF retrieval rather than a hosted dense-vector database; provider credentials are required for live external services; and some rubric topics are represented by labs/examples rather than complete production workflows.
+## 2. System context
 
-## 2. Architecture at a glance
-
-\`\`\`mermaid
+```mermaid
 flowchart LR
-  C[Customer browser] --> WEB[Next.js 15 / React 19]
-  P[Partner browser] --> WEB
-  A[Admin browser] --> WEB
-  WEB -->|REST /api/v1| API[Express 5 API]
-  WEB <-->|Socket.IO| API
-  API --> AUTH[JWT / bcrypt / Google OAuth]
-  API --> PG[(PostgreSQL via Prisma)]
-  API --> MG[(MongoDB via Mongoose)]
-  API --> RC[(Redis)]
-  API --> MAP[Google Routes API]
-  API --> PAY[Razorpay]
-  API --> FILE[Cloudinary]
-  API --> LLM[LLM provider]
-  API --> JOB[In-process scheduled jobs]
-\`\`\`
+ C[Customer browser] --> F[Next.js React frontend]
+ P[Partner browser] --> F
+ A[Admin browser] --> F
+ F -->|HTTP REST /api/v1| B[Express API]
+ F <-->|Socket.IO| B
+ B --> PG[(PostgreSQL + Prisma)]
+ B --> MG[(MongoDB + Mongoose)]
+ B --> R[(Redis - optional)]
+ B --> L[LLM provider - optional]
+ B --> G[Google OAuth / Routes - optional]
+ B --> PAY[Razorpay - optional]
+ B --> CL[Cloudinary - optional]
+```
 
-### 2.1 Main components
-
-| Component | Responsibility | Current status |
+| Layer | Technology | Responsibility |
 |---|---|---|
-| Next.js frontend | Customer, partner and admin experiences; routing, forms, loading/error states and API calls | Implemented; verify individual pages/tests for feature depth |
-| Express API | REST endpoints, validation, authentication, business rules, provider calls and centralized errors | Implemented |
-| PostgreSQL + Prisma | Durable relational users, partners, bookings, status history, payments, reviews, documents, refresh tokens and support tickets | Schema and data access implemented; requires configured database and migrations |
-| MongoDB + Mongoose | Chat-message/notification models and embedded-versus-referenced relationship examples | Models implemented; live persistence depends on MongoDB configuration |
-| Redis | Shared rate-limit counters and cache key/TTL definitions | Redis-backed rate limiting implemented; cache coverage is limited, not a universal cache layer |
-| Socket.IO | Authenticated booking tracking rooms and partner location events | Implemented; location is real only when sourced from browser geolocation |
-| External providers | Google Routes, Google OAuth, Razorpay, Cloudinary and LLM provider | Credential-gated; not certified against live accounts |
-| Scheduler | Expired refresh-token cleanup and old chat-message purge | In-process cron-like scheduler implemented; not a distributed job system |
+| Frontend | Next.js, React, TypeScript | Customer/partner/admin screens, routing, SSR, responsive UI |
+| Backend | Node.js, Express, TypeScript | REST API, validation, authorization, business workflows |
+| Relational database | PostgreSQL, Prisma | Users, partners, bookings, status history, payments, reviews, tokens, support |
+| Document database | MongoDB, Mongoose | Chat/notification documents and relationship examples |
+| Cache | Redis, ioredis | Optional caching and shared rate-limit counters |
+| Realtime | Socket.IO | Authenticated booking-scoped tracking |
+| AI | LLM provider integration and local retrieval | Assistant, retrieval and optional model workflows |
+| External services | Google, Razorpay, Cloudinary | OAuth, routes, payment and file storage |
+| Infrastructure | Docker / Compose | Local multi-service environment |
 
-## 3. Runtime and request flow
+## 3. Core workflows
 
-### 3.1 Estimate and create a booking
+### 3.1 Booking
+1. Customer enters pickup, destination and parcel details.
+2. Frontend requests route and fare estimates.
+3. Google Routes is used only when configured. A local fixed-distance fallback is demo data and must be labelled as such.
+4. Authenticated customer submits a booking.
+5. API validates input, calculates fare and persists booking plus initial status history.
+6. Partner claims an eligible booking through a conditional database update/transaction to avoid double assignment.
 
-1. Customer enters pickup, destination, parcel type and weight in the web UI.
-2. Frontend calls \`POST /api/v1/maps/route\` and \`POST /api/v1/fare/calculate\`.
-3. With \`GOOGLE_MAPS_API_KEY\`, the backend requests driving distance/duration from Google Routes. Without it, the API returns a fixed 12 km \`LOCAL_DEMO\` estimate; the UI must label it as sample data.
-4. An authenticated customer submits \`POST /api/v1/bookings\`.
-5. Backend validates the request, recalculates route/fare server-side, creates a \`PENDING\` booking and initial status-history entry.
-6. PostgreSQL is the durable path. Selected flows have process-memory fallback when PostgreSQL is unavailable; that fallback is volatile and unsuitable for production.
+### 3.2 Delivery and tracking
+Partners set availability, accept eligible bookings and advance permitted status transitions. Status history is recorded. Socket.IO validates JWT identity and authorizes access to each booking room. Partner location payloads are validated and scoped to the booking.
 
-### 3.2 Partner assignment and delivery
+### 3.3 Payments
+The backend can create Razorpay orders when configured. Payment success must be based on server-side signature/webhook verification, not a browser callback alone. Webhook processing should be idempotent. Missing credentials must not result in simulated success.
 
-1. An approved partner marks availability and views eligible open requests.
-2. Partner acceptance uses a conditional transactional claim in PostgreSQL so two partners cannot claim the same unassigned booking.
-3. Status changes follow an allowlisted transition graph and create history records.
-4. Tracking clients authenticate their Socket.IO handshake with an access JWT.
-5. A client may join a booking room only after the backend checks booking access. Partner location events are schema-validated and checked against assignment/role. Production rejects simulated location sources.
-
-### 3.3 Payment
-
-The backend creates Razorpay orders only when configured. The server verifies payment signatures and webhook signatures; the browser is not authoritative. Missing credentials must produce an explicit unconfigured/demo state and must never be described as a successful live payment.
-
-### 3.4 AI assistance
-
-The application exposes AI chat/streaming, tool-use and local retrieval routes. Tool definitions are allowlisted and arguments are validated; consequential booking creation/cancellation requires explicit user confirmation. Local retrieval currently uses a small in-repository knowledge base with TF-IDF term vectors and cosine similarity, returning extractive passages. This is not a hosted embedding model or external vector database, and the result is not a fully generative grounded RAG answer. Provider-backed LLM calls require configuration.
+### 3.4 AI assistant and retrieval
+The repository has an AI integration surface and local TF-IDF-style lexical retrieval. Lexical retrieval is not semantic embedding retrieval and is not a persistent vector database. Provider-backed LLM calls, streaming, tool calling and evaluation are credential- and implementation-dependent.
 
 ## 4. Data architecture
 
-### 4.1 PostgreSQL relational model
+### PostgreSQL
+Prisma models cover User, DeliveryPartner, Address, Booking, BookingStatusHistory, Payment, Review, PartnerDocument, RefreshToken and SupportTicket. Primary keys, foreign keys and unique constraints express relationships. Indexes support user/role, partner availability, booking history/status, payment and support lookups. Booking pickup/destination are currently text fields; do not claim they are normalized references to Address unless that relation is implemented.
 
-The Prisma schema defines:
+### MongoDB
+Mongoose models include chat-message and notification documents and examples of embedded versus referenced delivery relationships. Schema indexes are declared for common lookups. Model declarations alone do not prove full CRUD, aggregation or production query usage.
 
-- \`User\` and role enum (\`CUSTOMER\`, \`PARTNER\`, \`ADMIN\`).
-- \`DeliveryPartner\` one-to-one with a user.
-- \`Booking\` related to customer and optional partner.
-- \`BookingStatusHistory\`, \`Payment\`, \`Review\`, \`PartnerDocument\`, \`RefreshToken\` and \`SupportTicket\`.
-- \`Address\` as a standalone model; current booking routes store pickup/destination text directly rather than linking Address records.
-
-Primary keys are generated string IDs; foreign keys enforce relations. Unique constraints include user email, partner user ID, one payment/review per booking, and refresh-token hash. Query indexes cover role/creation time, customer history, partner/status, booking status/creation, history chronology, payment status/order and support queue/user chronology.
-
-### 4.2 MongoDB document model
-
-Mongoose models include persisted chat messages and notifications with user/conversation/time indexes. Additional example schemas demonstrate embedding a customer snapshot and parcel subdocuments versus referencing customer/parcel documents by ObjectId. These examples are useful for modeling and tests; do not infer that all live booking flows are persisted in MongoDB.
-
-### 4.3 Redis
-
-Redis configuration defines fare quote, partner availability, booking-lock and rate-limit key prefixes and TTL values. The active Redis store uses an atomic increment/expiry script for shared API rate limiting (100 requests per 60-second window). If Redis is absent/unavailable, middleware falls back to process-local express-rate-limit behavior. A process-local fallback is not shared across instances.
+### Redis
+Redis is optional and used by cache/rate-limit integration points. Local in-process fallbacks are not shared across replicas and must not be represented as distributed production behavior.
 
 ## 5. Security architecture
+- Hash passwords with bcrypt; never store plaintext passwords.
+- Sign and verify access JWTs; enforce expiry and reject invalid tokens.
+- Store refresh-token hashes with expiry/revocation state.
+- Enforce CUSTOMER, PARTNER and ADMIN roles plus resource ownership checks.
+- Validate request payloads with Zod; enforce upload limits, CORS, Helmet and rate limits.
+- Use parameterized database access and context-appropriate output encoding.
+- Verify payment signatures and webhooks server-side.
+- Treat prompts, retrieved passages, uploaded text and tool outputs as untrusted.
+- AI tools must be allowlisted, schema-validated and re-authorized at execution time. Require confirmation for consequential actions.
 
-- Passwords are bcrypt-hashed; raw passwords are not stored.
-- Access JWTs are verified by API middleware. Refresh-token hashes, expiry and revocation state are stored in PostgreSQL.
-- Google OAuth is supported as a credential-gated third-party login flow.
-- Role authorization and resource ownership checks protect customer, partner and admin operations.
-- Zod schemas validate request data. Plain-text normalization removes unsafe control characters, applies Unicode NFC normalization, trims and enforces lengths. This is not a universal HTML/SQL/XSS sanitizer.
-- Prisma parameterization and context-safe React rendering remain required. Never render untrusted HTML directly.
-- Helmet, configured CORS, JSON body limit, upload size/type checks, rate limiting and centralized error handling provide additional safeguards.
-- Razorpay signatures are verified server-side with timing-safe comparison.
-- AI tools are allowlisted, tool arguments validated, and sensitive actions require confirmation. Prompt-injection awareness is not equivalent to a complete isolation boundary: retrieved/user text must remain untrusted data, never override system policy, and tools must independently enforce authorization.
+## 6. AI safety and agent boundaries
+A safe function-calling path receives a model-proposed tool call, checks an allowlist, validates arguments, checks user permissions, requests confirmation for high-impact actions, executes a narrowly scoped function and returns a bounded result. Never execute arbitrary model-generated code, SQL, shell commands or URLs.
 
-## 6. API and integration design
-
-The API is rooted at \`/api/v1\` and uses JSON for normal request/response workflows, multipart for uploads, and server-sent events for AI streaming where configured. HTTP responses use conventional 2xx, 400, 401, 403, 404, 409, 413, 429, 5xx classes according to success, validation, authentication, authorization, conflict, upload, rate-limit and server/provider failure.
-
-Key groups: authentication; bookings and status history; maps/fare; partner onboarding/availability; users/preferences; payments; support/notifications; AI chat/stream/RAG/evaluation; admin; health and integration diagnostics. Exact route contracts are maintained in \`docs/api/endpoints.md\` and \`backend/src/routes/api.ts\`.
-
-External integration boundaries:
-- Google Routes: route distance/duration; requires API key.
-- Google OAuth: third-party sign-in; requires client credentials and callback configuration.
-- Razorpay: order creation, verification and webhook; requires keys/secrets.
-- Cloudinary: media storage; requires account credentials.
-- LLM provider: chat/stream/tool calls; requires provider configuration.
-- PostgreSQL, MongoDB and Redis: require reachable service URLs for durable/shared behavior.
+Prompt-injection defenses require separation of trusted instructions from untrusted data, restrictions on tool permissions, re-checking authorization, safe handling of retrieved content and adversarial tests. A chat endpoint or tool schema alone does not establish a complete multi-step agent.
 
 ## 7. Deployment and operations
+Dockerfiles and Compose provide a local containerized stack. Deployment additionally requires configured secrets, managed databases, migrations, HTTPS, health checks, persistent storage, logs/metrics, backups and rollback procedures. A Docker setup is not evidence of a successful production deployment.
 
-The repository contains Dockerfiles for the backend and frontend plus Docker Compose services for PostgreSQL, MongoDB, Redis, backend and frontend. Local ports are web 3000 and API 4000. Runtime deployment requires secure environment variables, database migrations, provider configuration, correct public API/socket URLs, HTTPS, health checks and operational monitoring. Docker files establish containerization support; they do not prove a successful production deployment.
+## 8. Complete rubric coverage and status
 
-Scheduled cleanup currently runs inside the API process: expired refresh-token cleanup every five minutes and chat-message retention cleanup daily. Multiple API replicas could run the same in-process schedule; use a dedicated scheduler/worker and distributed locking before scaling replicas.
+Status definitions: **Implemented/code path** means relevant code exists but still needs appropriate tests; **Partial/demo** means limited, optional, fallback or credential-gated; **Gap/unverified** means do not claim complete until evidence exists.
 
-## 8. Rubric coverage and implementation truth
-
-Status meanings: **Implemented** = concrete code path exists; **Partial/demo** = limited scope, local algorithm, example or credential-gated behavior; **Planned/not verified** = not established by the inspected implementation. This matrix is a codebase assessment, not a claim that every workflow has been tested in production.
-
-| Checklist concept | Status | Evidence / boundary |
+| Area | Concept | Assessment and remaining evidence |
 |---|---|---|
-| Function calling / tool use | Partial | Allowlisted AI tools and validated arguments exist; verify provider-backed execution/configuration |
-| LLM API integration | Partial | Provider-gated AI routes; live credentials/runtime not verified |
-| LLM eval sets | Partial | Evaluation route/lab exists; not a mature versioned eval dataset/CI quality gate |
-| Multi-step agent | Partial | Tool-use orchestration exists; durable planner/agent loop and robust step recovery not established |
-| Prompt injection awareness & defenses | Partial | Tool allowlist, argument validation and confirmation; retrieved text remains untrusted; no claim of complete prompt-injection immunity |
-| RAG — embeddings & vector retrieval | Partial | Local TF-IDF vectors + cosine retrieval; not dense neural embeddings or a managed vector DB |
-| Streaming responses | Implemented/credential-gated | AI streaming endpoint uses SSE; live provider stream depends on configuration |
-| Structured outputs | Partial | Request/tool schemas validate structured arguments; provider-enforced JSON-schema output not confirmed |
-| Token & cost monitoring | Planned/partial | No verified persistent token/cost ledger or budget alerting |
-| Input sanitization & injection awareness | Partial | Unicode/control-character normalization and Zod length validation; context-specific output encoding/parameterization still required |
-| JWT issuance & verification | Implemented | Signed access tokens and verification middleware |
-| OAuth / 3rd-party login | Partial | Google OAuth routes exist; live credentials/callback not verified |
-| Password hashing | Implemented | bcrypt hashing |
-| Rate limiting | Implemented | Redis atomic counter with local fallback |
-| Role-based authorization checks | Implemented | CUSTOMER/PARTNER/ADMIN authorization and ownership checks |
-| Backend deployment | Partial | Dockerfile/Compose present; no verified production deployment |
-| HTTP status codes used correctly | Implemented | Centralized typed errors and route status handling |
-| Problem modeling | Implemented | Booking, partner, payment, support and status-history models |
-| RESTful endpoint design | Implemented | Versioned \`/api/v1\` route groups |
-| Server-side error handling | Implemented | Zod, Multer, app, JSON parse and generic error handlers |
-| Frontend/backend/DB/system integration | Partial | Integrations wired; live external dependencies require configuration |
-| Automated API/integration tests | Partial | Vitest/Supertest tests exist; live provider integration tests not certified |
-| Docker containerization | Implemented | Frontend/backend Dockerfiles and Compose stack |
-| Unit tests | Implemented | Backend and frontend Vitest suites |
-| Async API data fetching | Implemented | Frontend API service and async request flows |
-| Client-side routing | Implemented | Next.js App Router |
-| JavaScript hoisting | Demo/lab | Teaching demonstration, not a core booking feature |
-| Loading & error UI states | Implemented | UI states exist; page-level coverage should be tested |
-| React component composition | Implemented | React/Next component architecture |
-| Responsive layout/styling | Implemented | Responsive UI implementation; visual QA remains necessary |
-| useEffect side effects | Implemented | React effects used in client-side flows |
-| useState state management | Implemented | React state in interactive components |
-| Mongo aggregation pipelines | Planned/not verified | No verified production aggregation pipeline in inspected model/routes |
-| Mongo CRUD | Partial | Mongoose models exist; complete production CRUD coverage not established |
-| Mongo embedding vs referencing | Implemented as examples | Both schema patterns and tests exist |
-| Mongo query indexes | Implemented | Mongoose indexes defined; live explain-plan performance not measured |
-| SQL query indexes | Implemented | Prisma schema indexes; live query-plan benchmarks not measured |
-| SQL normalization basics | Implemented in schema design | Separate relational entities and FK relations; Address not currently used by booking route |
-| Prisma/Sequelize ORM | Implemented | Prisma client/schema/migrations |
-| Relational PK/FK schema | Implemented | Prisma IDs, relations and constraints |
-| SQL JOINs | Implemented through ORM relations | Prisma relation queries; direct raw SQL join examples not confirmed |
-| SQL transactions | Implemented | Transactional booking/status/payment paths |
-| Third-party API integration | Partial | Google Routes, OAuth, Razorpay, Cloudinary and LLM adapters; credentials needed |
-| Redis caching | Partial | Redis rate-limit store and cache key/TTL config; broad application cache coverage not established |
-| Payment gateway | Partial | Razorpay order/signature/webhook paths; live account verification not performed |
-| Scheduled jobs / cron | Implemented, single-process | In-process cron matcher and cleanup jobs; not distributed/HA |
-| Server-side rendering | Implemented | Next.js App Router SSR capability |
-| WebSocket / real-time communication | Implemented | Authenticated Socket.IO tracking rooms and events |
+| AI App Eng | Function calling / tool use | Partial: verify full provider tool-call loop, allowlist, schema and execution tests |
+| AI App Eng | LLM API integration | Partial/credential-gated; verify provider adapter, timeout, retry and sandbox call |
+| AI App Eng | LLM eval sets | Partial/demo; add versioned test cases, scoring and CI regression gate |
+| AI App Eng | Multi-step agent | Unverified/partial; add bounded orchestration, state, retry, timeout and recovery |
+| AI App Eng | Prompt injection awareness & defenses | Partial; add adversarial tests for user, retrieved and tool content |
+| AI App Eng | RAG — embeddings & vector retrieval | Partial; local lexical TF-IDF retrieval is not embeddings/vector DB |
+| AI App Eng | Streaming responses | Partial/unverified; test provider-to-browser incremental stream and disconnects |
+| AI App Eng | Structured outputs | Partial/unverified; enforce provider schema and validate/recover malformed output |
+| AI App Eng | Token & cost monitoring | Gap; capture usage, calculate costs, persist and report |
+| Auth & Security | Input sanitization & injection awareness | Partial; Zod/normalization do not replace output encoding or prompt-injection defenses |
+| Auth & Security | JWT issuance & verification | Implemented code path; test expiry, invalid tokens and key management |
+| Auth & Security | OAuth / 3rd-party login | Partial; Google credentials, state, callback and account-linking tests required |
+| Auth & Security | Password hashing | bcrypt code path; test registration and login |
+| Auth & Security | Rate limiting | Redis-optional path; test shared counters across instances |
+| Auth & Security | Role-based authorization checks | Role middleware and ownership checks; expand negative tests |
+| Backend & System Design | Backend deployment | Partial; deployment target and production evidence required |
+| Backend & System Design | HTTP status codes used correctly | Central error handling exists; add endpoint contract tests |
+| Backend & System Design | Problem modeling | Booking, partner, payment and status-history domain models |
+| Backend & System Design | RESTful endpoint design | Versioned /api/v1 route groups |
+| Backend & System Design | Server-side error handling | Central validation, upload, JSON and unexpected-error handling |
+| Backend & System Design | Frontend/backend/DB/system integration | Partial; verify every provider and persistent DB path end-to-end |
+| Engineering Practices | Automated API testing / integration tests | Partial; expand DB and provider integration coverage |
+| Engineering Practices | Docker containerization | Dockerfiles/Compose; run smoke tests and image scan |
+| Engineering Practices | Writing unit tests | Vitest suites exist; verify critical-path coverage |
+| Frontend | Async data fetching from API | API service and async workflows; test cancellation/retry |
+| Frontend | Client-side routing | Next.js App Router |
+| Frontend | JavaScript — Hoisting | Learning/demo concept, not a core service |
+| Frontend | Loading & error UI states | Audit all asynchronous screens for loading/empty/error states |
+| Frontend | React component composition | React component architecture |
+| Frontend | Responsive layout & styling competence | Responsive UI; add viewport visual checks |
+| Frontend | Side effects with useEffect | Used where required; verify cleanup/dependencies |
+| Frontend | State management with useState | Local component state; no claim of global state solution |
+| NoSQL (Mongo) | Aggregation pipelines | Gap/unverified; implement and test $match/$group/$sort pipeline |
+| NoSQL (Mongo) | CRUD operations (Mongo) | Models exist; prove full CRUD service/route behavior |
+| NoSQL (Mongo) | Embedding vs referencing relationships | Example schemas demonstrate both |
+| NoSQL (Mongo) | Indexing for query performance (Mongo) | Schema indexes; verify actual indexes and explain plans |
+| NoSQL (Mongo) | Filtering, ordering, grouping | Partial/unverified; add executed queries and tests |
+| SQL (Postgres) | Indexing for query performance (SQL) | Prisma indexes; validate with EXPLAIN ANALYZE |
+| SQL (Postgres) | Normalization basics | Relational models; document intentional address denormalization |
+| SQL (Postgres) | ORM usage (Prisma/Sequelize) | Prisma schema/client/migrations |
+| SQL (Postgres) | Relational schema design with PK/FK | Prisma primary keys, relations and constraints |
+| SQL (Postgres) | SQL JOINs | Prisma relation access; add tested explicit join/report evidence if required |
+| SQL (Postgres) | Transactions | Selected booking/assignment workflows use PostgreSQL transactions |
+| System & Integration | 3rd-party API integration | Partial/credential-gated: Google, Razorpay, Cloudinary and AI provider |
+| System & Integration | Caching with Redis | Partial; verify TTL, invalidation and cache behavior |
+| System & Integration | Payment gateway integration | Partial/credential-gated; verify Razorpay sandbox, signatures and webhooks |
+| System & Integration | Scheduled jobs / cron | Partial; prove job definitions, idempotency, locking and retries |
+| System & Integration | Server-side rendering | Next.js App Router capability; verify route data/auth boundaries |
+| System & Integration | WebSocket / real-time communication | Socket.IO JWT-authenticated, booking-scoped tracking path |
 
-## 9. Known constraints and next steps
+## 9. Priority risks and next steps
+1. Complete provider-backed tool calls, streaming, structured outputs and bounded agent orchestration.
+2. Add semantic embeddings, persistent vector storage, metadata filters and retrieval evaluation if semantic RAG is required.
+3. Create a versioned LLM evaluation set and persist token/cost telemetry.
+4. Add adversarial prompt-injection tests.
+5. Implement and test Mongo aggregation/CRUD and SQL reporting joins if rubric-required.
+6. Verify third-party integrations against sandbox accounts.
+7. Harden deployment with TLS, secret management, monitoring, backups and rollback.
 
-1. Add a real dense embedding provider and persistent vector store; retain source metadata and retrieval tests.
-2. Build a versioned LLM evaluation dataset with deterministic scoring and CI thresholds.
-3. Record model, prompt/version, input/output tokens, estimated cost and request ID; add budgets and alerts.
-4. Harden agent execution with bounded steps, timeouts, tool-level authorization, idempotency, audit logs and prompt-injection tests.
-5. Implement and test Mongo aggregation/CRUD routes where the product requires them.
-6. Expand Redis caching to actual fare/availability reads with invalidation and stampede controls.
-7. Move scheduled tasks to a dedicated worker or managed scheduler before horizontally scaling the API.
-8. Add live sandbox/contract tests for OAuth, payment, maps, uploads and LLM providers.
-9. Run migrations, build, unit/integration tests, container scans, and deployment smoke tests in the target environment.
-
-## 10. Local development
-
-\`\`\`powershell
-copy .env.example .env
-npm install
-npx prisma generate
-npm run dev
-\`\`\`
-
-Web: \`http://localhost:3000\`  
-API: \`http://localhost:4000/api/v1\`
-
-Verification commands: \`npm run build\`, \`npm test\`, \`npx prisma validate\`. Configure services and credentials before interpreting provider-dependent features as live.
+## 10. Evidence required to mark a feature complete
+Require source implementation, documented configuration, unit and failure-path tests, integration tests against the real dependency or faithful test double, authorization tests, reproducible CI commands and provider sandbox evidence where applicable.
